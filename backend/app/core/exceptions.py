@@ -5,10 +5,16 @@ from fastapi import HTTPException, status
 class EvolutyzBaseException(Exception):
     """Base exception for all Evolutyz platform exceptions."""
 
+    status_code: int = status.HTTP_400_BAD_REQUEST
+    code: str = "EVOLUTYZ_ERROR"
+
     def __init__(self, message: str, details: Optional[Any] = None) -> None:
         super().__init__(message)
         self.message = message
         self.details = details
+
+    def to_dict(self) -> dict:
+        return {"error": self.message, "code": self.code, "details": self.details}
 
 
 class DatabaseConnectionError(EvolutyzBaseException):
@@ -25,3 +31,45 @@ class HarnessSecurityException(EvolutyzBaseException):
     """Raised when an action violates AI Harness security or permissions."""
     pass
 
+
+
+class AuthenticationError(EvolutyzBaseException):
+    """Raised when a request carries no valid credentials."""
+    status_code = status.HTTP_401_UNAUTHORIZED
+    code = "AUTHENTICATION_REQUIRED"
+
+
+class AuthorizationError(EvolutyzBaseException):
+    """Raised when an authenticated principal lacks the required role."""
+    status_code = status.HTTP_403_FORBIDDEN
+    code = "FORBIDDEN"
+
+
+class SeparationOfDutiesError(AuthorizationError):
+    """Raised when an author tries to review (approve/reject) their own constitution version."""
+    code = "SEPARATION_OF_DUTIES"
+
+
+class NotFoundError(EvolutyzBaseException):
+    status_code = status.HTTP_404_NOT_FOUND
+    code = "NOT_FOUND"
+
+
+class ConflictError(EvolutyzBaseException):
+    """Raised on an invalid state transition or a uniqueness conflict."""
+    status_code = status.HTTP_409_CONFLICT
+    code = "CONFLICT"
+
+
+class DomainValidationError(EvolutyzBaseException):
+    """Raised when a request is well-formed but violates domain rules."""
+    status_code = status.HTTP_422_UNPROCESSABLE_ENTITY
+    code = "VALIDATION_FAILED"
+
+
+class NoApprovedConstitutionError(NotFoundError):
+    """No approved, active Brand Constitution exists for the requested scope.
+
+    Callers must treat this as a hard stop: brand rules are never invented or substituted.
+    """
+    code = "NO_APPROVED_CONSTITUTION"

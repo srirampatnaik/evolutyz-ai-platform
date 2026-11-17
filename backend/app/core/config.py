@@ -15,8 +15,17 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "Evolutyz AI Marketing Platform"
     VERSION: str = "0.1.0"
     API_V1_STR: str = "/api/v1"
-    ENVIRONMENT: str = "development"
+    ENVIRONMENT: str = "production"
     DEBUG: bool = False
+
+    # Authentication
+    # Development-only header-based auth (see app/core/dev_auth.py). Fails closed: it is honoured
+    # only when DEV_AUTH_ENABLED is explicitly true AND ENVIRONMENT is "development" or "testing".
+    DEV_AUTH_ENABLED: bool = False
+
+    @property
+    def dev_auth_allowed(self) -> bool:
+        return self.DEV_AUTH_ENABLED and self.ENVIRONMENT in ("development", "testing")
 
     # CORS
     BACKEND_CORS_ORIGINS: List[str] = [

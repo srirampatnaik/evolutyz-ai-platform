@@ -61,10 +61,10 @@ Under this architecture:
 
 The Brain provides persistent, shared domain intelligence:
 
-1. **Brand Constitution:**
-   - Formal rules defining Evolutyz's tone (authoritative, technical, innovative yet pragmatic).
-   - Strict taboo lists (forbidden words, non-defensible claims, unverified metrics).
-   - Core positioning statements and persona definitions for enterprise buyers, CTOs, and technical leaders.
+1. **Brand Constitution** (implemented in Milestone 2 — see §2.1.1):
+   - Formal, version-controlled rules for identity, positioning, voice/tone, terminology, banned phrases, approved vs. restricted claims, CTAs, content and visual guidelines.
+   - Separate **brand scopes**: `corporate` and `product:<slug>`; product messaging is never mixed into corporate content.
+   - Only an explicitly approved, active version is ever served to agents.
 2. **Knowledge Base (RAG):**
    - Multi-source document repository (whitepapers, service capabilities, case studies, technology competencies).
    - Chunked storage in PostgreSQL with `pgvector` dense vector indexing combined with full-text search for hybrid lexical-semantic retrieval.
@@ -76,6 +76,47 @@ The Brain provides persistent, shared domain intelligence:
    - Provides concrete stylistic anchors to eliminate generic LLM prose.
 5. **Shared Retrieval Tools:**
    - High-performance retrieval endpoints consumed exclusively through the AI Harness.
+
+#### 2.1.1 Brand Constitution Module
+
+Code: `backend/app/brain/constitution/` (service + `brand.get_rules` interface), `app/models/brand_constitution.py`, `app/schemas/brand.py`, `app/api/v1/endpoints/brand.py`.
+
+**Lifecycle**
+
+```
+DRAFT --submit--> IN_REVIEW --approve--> APPROVED (active) --superseded--> ARCHIVED
+                      \--reject--> REJECTED
+```
+
+- **Draft:** editable by users with the `brand_editor` role. Scope-isolation rules are checked on every write.
+- **Submit:** completeness is validated — a brand name, at least one source reference, every approved claim cited to a known source, and no term both preferred and banned.
+- **Approve / reject:** requires the `brand_reviewer` role. The author cannot approve or reject their own version (separation of duties). Rejection requires a comment. All decisions are recorded in `brand_constitution_events`.
+- **Activation:** approving a version archives the previously active version of the *same scope* in the same transaction. The database guarantees one active version per scope and that a version is active exactly when it is `APPROVED`.
+
+**Version management**
+- Version numbers are allocated per scope under a per-scope advisory lock.
+- Approved and archived versions are immutable (service checks + database trigger). A change always creates a **new DRAFT** — `POST /brand/constitutions` with `base_constitution_id` copies an existing version as the starting point.
+- **Restore** (`POST /brand/constitutions/{id}/restore`) copies an earlier approved version into a *new draft* (`restored_from_id`), which must go through review and approval again. Nothing is rolled back in place.
+
+**Scope isolation:** `corporate` content may not contain `product_positioning`; a product constitution may only describe its own product. `get_rules` never falls back across scopes.
+
+**Authentication and authorization**
+- **Secure defaults:** `ENVIRONMENT` defaults to `production` and `DEV_AUTH_ENABLED` defaults to `false`. In that configuration every brand endpoint returns 401 (`AUTHENTICATION_REQUIRED`) until a real identity provider is plugged into `app/core/auth.py::get_current_principal`.
+- **Development-only header auth** (`app/core/dev_auth.py`: `X-Dev-User-Id`, `X-Dev-Roles`) is honoured only when **both** `DEV_AUTH_ENABLED=true` is set explicitly **and** `ENVIRONMENT` is exactly `development` or `testing`. In every other situation the headers grant nothing. Local development therefore needs `ENVIRONMENT=development` and `DEV_AUTH_ENABLED=true` in the (untracked) `.env`; `docker-compose.yml` passes `DEV_AUTH_ENABLED` through (default `false`).
+- A missing/blank `X-Dev-User-Id` is rejected with 401; a user with no recognised role gets 403. Unknown role names are ignored.
+- **Roles:** `brand_editor` creates, edits, submits and restores versions; `brand_reviewer` approves and rejects. Either role can read.
+- **Separation of duties:** the author of a version can neither approve nor reject it (403, code `SEPARATION_OF_DUTIES`), even if they hold both roles.
+- **Audit:** every lifecycle action and every effective draft edit is recorded in `brand_constitution_events`, ordered by a database sequence.
+
+**Integration with the AI Harness and future agents**
+
+```python
+from app.brain.constitution import brand
+rules = await brand.get_rules("corporate")        # or "product:<slug>"
+# -> NormalizedConstitution(scope, version, approval_status, rules, source_references, effective_date)
+```
+
+`get_rules` returns only the active approved constitution. If none exists it raises `NoApprovedConstitutionError` (HTTP 404, code `NO_APPROVED_CONSTITUTION`, with the scope in `details`) — rules are never invented or substituted. The Context Builder (later milestone) will call this once per run, pin the returned `version` in the run record, and inject `rules` into prompts; agents themselves never query the constitution tables.
 
 ### 2.2 AI Harness
 

@@ -49,6 +49,7 @@ services:
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
     environment:
       - ENVIRONMENT=${ENVIRONMENT:-development}
+      - DEV_AUTH_ENABLED=${DEV_AUTH_ENABLED:-false}
       - DEBUG=${DEBUG:-false}
       - PROJECT_NAME=${PROJECT_NAME:-Evolutyz AI Marketing Platform}
       - VERSION=${VERSION:-0.1.0}

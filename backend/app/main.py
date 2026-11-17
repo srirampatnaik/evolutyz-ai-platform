@@ -47,8 +47,8 @@ if settings.BACKEND_CORS_ORIGINS:
 async def evolutyz_exception_handler(request: Request, exc: EvolutyzBaseException):
     logger.error(f"Application error: {exc.message} - Details: {exc.details}")
     return JSONResponse(
-        status_code=status.HTTP_400_BAD_REQUEST,
-        content={"error": exc.message, "details": exc.details},
+        status_code=exc.status_code,
+        content=exc.to_dict(),
     )
 
 

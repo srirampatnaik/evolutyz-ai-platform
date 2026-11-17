@@ -7,7 +7,8 @@ The Evolutyz AI Marketing Platform uses **PostgreSQL 16** with the **`pgvector`*
 ### Foundational Schema Principle
 In accordance with production software engineering principles:
 - **Milestone 1 (Initial Setup):** Establishes the core database connectivity, connection pooling, Alembic migration framework, and enables the `vector` extension (`0001_initial_pgvector.py`).
-- **Milestones 2–12:** Implement each domain entity through dedicated, reversible Alembic migrations alongside their corresponding business logic and tests. We do not prematurely generate unused tables.
+- **Milestone 2 (Brand Constitution):** Adds `brand_constitutions` and `brand_constitution_events` (`0002_brand_constitution`), followed by `0003_event_sequence` (deterministic event ordering) and `0004_approved_iff_active` (tightened lifecycle invariant).
+- **Milestones 3–12:** Implement each domain entity through dedicated, reversible Alembic migrations alongside their corresponding business logic and tests. We do not prematurely generate unused tables.
 
 ---
 
@@ -15,19 +16,46 @@ In accordance with production software engineering principles:
 
 ```mermaid
 erDiagram
-    BRAND_CONSTITUTION ||--o{ PROMPT_TEMPLATE : governs
-    BRAND_CONSTITUTION ||--o{ CONTENT_EXEMPLAR : references
-    
+    BRAND_CONSTITUTIONS ||--o{ BRAND_CONSTITUTION_EVENTS : "audited by"
+    BRAND_CONSTITUTIONS |o--o| BRAND_CONSTITUTIONS : "based_on / restored_from"
+    BRAND_CONSTITUTIONS ||--o{ PROMPT_TEMPLATE : "governs (future)"
+    BRAND_CONSTITUTIONS ||--o{ CONTENT_EXEMPLAR : "references (future)"
+
     KNOWLEDGE_SOURCE ||--o{ DOCUMENT : contains
     DOCUMENT ||--o{ DOCUMENT_CHUNK : "split into"
-    
+
     AGENT_CONFIG ||--o{ TOOL_PERMISSION : allows
     AGENT_CONFIG ||--o{ AGENT_RUN : executes
-    
     AGENT_RUN ||--o{ APPROVAL_EVENT : generates
     AGENT_RUN ||--o{ EVALUATION : evaluated_by
     AGENT_RUN ||--o{ FEEDBACK_MEMORY : creates
-    
+
+    BRAND_CONSTITUTIONS {
+        uuid id PK
+        varchar scope_key "corporate | product:slug"
+        varchar scope_type
+        varchar product_key "NULL for corporate"
+        int version_number "unique per scope"
+        varchar status "DRAFT|IN_REVIEW|APPROVED|REJECTED|ARCHIVED"
+        bool is_active "true iff APPROVED"
+        jsonb rules
+        jsonb source_references
+        varchar author_id
+        varchar reviewer_id
+        uuid based_on_id FK
+        uuid restored_from_id FK
+    }
+    BRAND_CONSTITUTION_EVENTS {
+        uuid id PK
+        bigint seq "sequence; authoritative order"
+        uuid constitution_id FK
+        varchar action "CREATED|EDIT|SUBMITTED|APPROVED|REJECTED|SUPERSEDED|RESTORED"
+        varchar actor_id
+        varchar from_status
+        varchar to_status
+        text comment
+        timestamptz created_at
+    }
     DOCUMENT_CHUNK {
         uuid id PK
         uuid document_id FK
@@ -44,15 +72,42 @@ erDiagram
 
 ### 3.1 Evolutyz Brain Entities
 
-#### `brand_constitutions` (Milestone 2)
-Stores versioned brand identity rules, tone directives, and forbidden term lists.
-- `id` (UUID, PK)
-- `version` (VARCHAR, Unique index e.g. "v1.0")
-- `status` (VARCHAR: `draft`, `active`, `deprecated`)
-- `tone_attributes` (JSONB: e.g. `{ "authoritative": 0.8, "technical": 0.9, "innovative": 0.85 }`)
-- `taboo_rules` (JSONB: forbidden words, prohibited claims, non-defensible superlatives)
-- `persona_guidelines` (JSONB: target buyer personas, technical depth requirements)
-- `created_at`, `updated_at` (TIMESTAMPTZ)
+#### `brand_constitutions` (Milestone 2 — implemented)
+One row per **version** of a brand constitution for a single brand scope. Migration: `0002_brand_constitution`.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID PK | |
+| `scope_key` | VARCHAR(100) | `corporate` or `product:<slug>` |
+| `scope_type` | VARCHAR(20) | `corporate` \| `product` (CHECK) |
+| `product_key` | VARCHAR(64) NULL | required iff `scope_type = 'product'` (CHECK) |
+| `version_number` | INTEGER | allocated per scope; UNIQUE `(scope_key, version_number)` |
+| `status` | VARCHAR(20) | `DRAFT`, `IN_REVIEW`, `APPROVED`, `REJECTED`, `ARCHIVED` (CHECK) |
+| `is_active` | BOOLEAN | the live version. CHECK `is_active = (status = 'APPROVED')` — a version is active exactly when it is APPROVED |
+| `title`, `change_summary` | VARCHAR / TEXT | |
+| `rules` | JSONB | structured `BrandRules` body (validated by Pydantic, see `app/schemas/brand.py`) |
+| `source_references` | JSONB | evidence list (`ref_id`, title, uri, excerpt…) cited by rules |
+| `author_id`, `reviewer_id` | VARCHAR(100) | opaque user ids from the auth layer (no users table yet) |
+| `review_comment` | TEXT | latest approval / rejection comment |
+| `submitted_at`, `reviewed_at`, `approved_at`, `effective_at` | TIMESTAMPTZ | lifecycle timestamps |
+| `based_on_id`, `restored_from_id` | UUID FK (self, SET NULL) | lineage of a new version |
+| `created_at`, `updated_at` | TIMESTAMPTZ | |
+
+Indexes / integrity:
+- **Partial unique index** `uq_brand_constitutions_one_active_per_scope` on `(scope_key) WHERE is_active` → at most one active version per scope.
+- `ix_brand_constitutions_scope_status (scope_key, status)`.
+- **Lifecycle invariant** (`ck_brand_constitutions_active_iff_approved`, migration 0004): `is_active = (status = 'APPROVED')`. Approving a version sets `status='APPROVED', is_active=true` in one UPDATE; superseding sets `status='ARCHIVED', is_active=false` in one UPDATE, so no valid transition is ever blocked. Existing approved/archived rows already satisfy it; the migration validates all rows and **fails loudly** (it never rewrites approved data) if an inconsistent row exists.
+- **Immutability trigger** `trg_brand_constitutions_immutable` (BEFORE UPDATE OR DELETE): once a row is `APPROVED` or `ARCHIVED`, no content, scope, version, authorship or review column may change, rows cannot be deleted, and the only allowed status move is `APPROVED → ARCHIVED`.
+
+**Versioning and approval relationship.** Versions of one scope form a line (`version_number` 1, 2, 3 …, allocated under a per-scope advisory lock). Only one is `APPROVED`/active at a time. Approval of version *N* atomically archives the previously active version. New versions are always new rows: `based_on_id` points at the version a draft was copied from, and `restored_from_id` at the version a restoration was copied from. Restoration creates a new DRAFT, which must be approved again. Review decisions require a reviewer who is *not* the author (enforced in the service layer; HTTP 403 `SEPARATION_OF_DUTIES`).
+
+#### `brand_constitution_events` (Milestone 2 — implemented)
+Append-only audit trail. Columns: `id`, `seq`, `constitution_id` (FK → `brand_constitutions`, CASCADE), `action`, `actor_id`, `from_status`, `to_status`, `comment`, `created_at`.
+
+- **Actions:** `CREATED`, `RESTORED`, `EDIT`, `SUBMITTED`, `APPROVED`, `REJECTED`, `SUPERSEDED`.
+- **`EDIT`** is written in the same transaction as each draft update that actually changes something (a no-op update writes nothing). `comment` lists the *names* of changed fields only (e.g. `Changed: title, rules.banned_phrases`) — never the brand content itself. A failed or rolled-back update leaves no event.
+- **Ordering (migration 0003):** `created_at` uses `now()`, which is constant within a transaction, so events written together tie. `seq` (BIGINT, unique, `DEFAULT nextval('brand_constitution_events_seq_seq')`) is the authoritative order; always `ORDER BY seq`. It is strictly increasing in insertion order, including inside one transaction, but not gap-free (rolled-back transactions consume values). Existing rows were backfilled in `(created_at, id)` order so history is preserved.
+- Index `(constitution_id, seq)`.
 
 #### `knowledge_sources` (Milestone 3)
 Tracks root sources of ingested knowledge (Evolutyz web domains, service docs, whitepapers, case studies).
