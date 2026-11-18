@@ -53,12 +53,15 @@ async def async_client():
 
 @pytest_asyncio.fixture(autouse=True)
 async def clean_brand_tables(migrated_test_database):
-    """Start every test with empty brand tables (TRUNCATE bypasses the row-level immutability trigger)."""
+    """Start every test with empty brand + knowledge tables (TRUNCATE bypasses the row-level immutability trigger)."""
     from app.database.session import async_engine
 
     async def _truncate():
         async with async_engine.begin() as conn:
-            await conn.execute(text("TRUNCATE brand_constitution_events, brand_constitutions CASCADE"))
+            await conn.execute(text(
+                "TRUNCATE brand_constitution_events, brand_constitutions, claim_conflicts, web_page_revisions, "
+                "web_pages, crawl_jobs, ingestion_jobs, document_claims, document_chunks, documents, knowledge_entities, "
+                "knowledge_sources CASCADE"))
 
     await _truncate()
     yield
@@ -71,3 +74,45 @@ async def db_session():
 
     async with AsyncSessionLocal() as session:
         yield session
+
+
+@pytest.fixture(autouse=True)
+def knowledge_storage_dir(tmp_path, monkeypatch):
+    """Originals go to a per-test temp dir, never to the real local storage directory."""
+    monkeypatch.setattr(settings, "KNOWLEDGE_STORAGE_DIR", str(tmp_path / "knowledge-storage"))
+    return tmp_path / "knowledge-storage"
+
+
+@pytest.fixture(autouse=True)
+def queued_jobs(monkeypatch):
+    """Never touch the real broker/worker from tests: capture enqueued job ids instead."""
+    import app.brain.knowledge.service as knowledge_service
+
+    captured = []
+
+    def fake_enqueue(job_id):
+        captured.append(job_id)
+        return f"test-task-{len(captured)}"
+
+    monkeypatch.setattr(knowledge_service, "enqueue_ingestion_job", fake_enqueue)
+    return captured
+
+
+@pytest.fixture(autouse=True)
+def crawl_queue(monkeypatch):
+    """Capture crawl/reingest enqueues; tests never reach the real broker, worker or network."""
+    import app.brain.knowledge.crawl_service as crawl_service
+
+    captured = {"crawls": [], "reingests": []}
+
+    def fake_crawl(job_id):
+        captured["crawls"].append(job_id)
+        return f"crawl-task-{len(captured['crawls'])}"
+
+    def fake_reingest(page_id, force=False):
+        captured["reingests"].append((page_id, force))
+        return f"reingest-task-{len(captured['reingests'])}"
+
+    monkeypatch.setattr(crawl_service, "enqueue_crawl_job", fake_crawl)
+    monkeypatch.setattr(crawl_service, "enqueue_page_reingest", fake_reingest)
+    return captured

@@ -67,7 +67,8 @@ The Brain provides persistent, shared domain intelligence:
    - Only an explicitly approved, active version is ever served to agents.
 2. **Knowledge Base (RAG):**
    - Multi-source document repository (whitepapers, service capabilities, case studies, technology competencies).
-   - Chunked storage in PostgreSQL with `pgvector` dense vector indexing combined with full-text search for hybrid lexical-semantic retrieval.
+   - **Ingestion (Milestone 3, implemented — see §2.1.2):** upload, validation, original-file storage, extraction, cleaning and chunking.
+   - Chunked storage in PostgreSQL; `pgvector` dense indexing combined with full-text search for hybrid lexical-semantic retrieval arrives in Milestone 4.
 3. **Feedback Memory:**
    - Captures human editorial corrections, approvals, rejections, and stylistic feedback.
    - Converts editor critiques into few-shot guidance so subsequent generations avoid repeated errors.
@@ -117,6 +118,73 @@ rules = await brand.get_rules("corporate")        # or "product:<slug>"
 ```
 
 `get_rules` returns only the active approved constitution. If none exists it raises `NoApprovedConstitutionError` (HTTP 404, code `NO_APPROVED_CONSTITUTION`, with the scope in `details`) — rules are never invented or substituted. The Context Builder (later milestone) will call this once per run, pin the returned `version` in the run record, and inject `rules` into prompts; agents themselves never query the constitution tables.
+
+#### 2.1.2 Knowledge Ingestion Pipeline
+
+Code: `backend/app/brain/ingestion/` (pipeline stages) and `backend/app/brain/knowledge/` (source/document/job management), exposed under `/api/v1/knowledge`.
+
+```
+Upload -> Validate -> Store original -> Queue job ──(Celery/Redis)──> Extract -> Clean -> Chunk -> Persist -> Complete
+ (API, fast)                                           (worker, sync SQLAlchemy)
+```
+
+- **Validate:** extension allow-list (PDF, DOCX, TXT, Markdown), *real* content sniffing (PDF header, DOCX package structure, UTF-8 text), declared-type consistency, configurable size limit (`INGESTION_MAX_UPLOAD_BYTES`), DOCX zip-bomb guard, filename sanitising.
+- **Store original:** behind a `FileStorage` abstraction (`LocalFileStorage` now, owner-only permissions, atomic writes, server-generated keys). An S3/R2 backend can be added without changing the pipeline. API and worker share the directory through the `evolutyz_knowledge_data` Docker volume. PostgreSQL stores only the key and a SHA-256.
+- **Duplicates:** identical content is rejected (HTTP 409) per brand scope; the same file may exist once per scope.
+- **Parsers** (independent, no OCR): `pypdf` (page numbers, outline headings), `python-docx` (heading styles, tables), plain text, Markdown (ATX/setext headings, fences, front matter).
+- **Cleaning:** whitespace/invisible-character normalisation, repeated PDF header/footer removal (only when a line repeats across most pages), empty-section removal. Wording, casing and product terminology are never altered.
+- **Chunking:** heading-aware, sentence-boundary, configurable size/overlap (`INGESTION_CHUNK_SIZE`, `INGESTION_CHUNK_OVERLAP`); records heading path, page range and chunk index.
+- **Failure handling:** documents with no usable text, or that are corrupt or encrypted, **fail visibly** (error code + message on the document and job); they are never silently accepted. Transient infrastructure errors retry automatically with backoff; document errors do not. Jobs are idempotent (atomic claim, atomic chunk replacement), and `POST /knowledge/jobs/{id}/retry` re-queues failed or stuck jobs up to `INGESTION_MAX_ATTEMPTS`.
+- **Untrusted content:** every ingested document is treated as untrusted data. Text is stored and chunked verbatim, never executed or interpreted as instructions, and chunks carry `trust: untrusted_source_data` so later stages (retrieval, Context Builder) can fence it from system instructions.
+- **Authorization:** `knowledge_editor` creates sources, uploads and retries; `knowledge_reviewer` approves/rejects sources (not their own) and can read `RESTRICTED` content; the same development-only header auth rules as the Brand Constitution apply (see §2.1.1).
+- **Out of scope (later milestones):** embeddings, vector/hybrid search, reranking, RAG answering, website crawling, OCR.
+
+#### 2.1.3 Public Website & URL Ingestion
+
+Code: `backend/app/brain/crawler/` (policy, fetcher, robots, discovery, extractor, engine, versioning) and `backend/app/brain/knowledge/crawl_service.py`; API under `/api/v1/knowledge`. Only **public** sources supplied by the project owner; no internal systems.
+
+```
+Register source -> reviewer approves -> POST /sources/{id}/crawl -> Celery crawl job
+  seed URLs -> domain check -> robots.txt -> discovery (sitemap, index, feeds, links)
+  -> fetch -> extract (Trafilatura/BeautifulSoup) -> metadata -> hash/dedupe/version
+  -> EXISTING ingestion pipeline (Markdown parse -> clean -> chunk -> persist)
+```
+
+**Registering and crawling.** `POST /knowledge/sources` with a public URL, a source type and (optionally) `crawl_config`. The source starts `PENDING`; a knowledge reviewer approves it (the creator cannot). Only then can `POST /knowledge/sources/{id}/crawl` (or `POST /knowledge/crawl` with `source_id`) queue a job. `scripts/register_initial_sources.py` registers the owner's initial sources as `PENDING`.
+
+**What may be crawled.** Only the approved source's own host (`www.` ignored; `blogs.x.com` and `www.x.com` are different sites). External links are never fetched; if a link's host belongs to *another approved source in the same brand scope* it is only recorded as a discovered page under that source. Seeds, feeds and sitemap entries must stay on-domain. Limits: depth, page cap, allowed/excluded paths, request delay, time budget — all clamped to global hard limits. Login, account, admin, search, cart, pagination, tracking parameters and static/binary URLs are skipped.
+
+**Respecting restrictions.** `robots.txt` is parsed per RFC 9309 (longest match, wildcards, `$`, group selection) including `Crawl-delay` and `Sitemap`; 401/403 or an unreachable robots file means *deny*. `noindex`/`nofollow` (meta and header) are honoured. HTTP 401/403, login walls, CAPTCHA/bot challenges and paywall-style blocks are recorded (`BLOCKED`) and **never bypassed**. Requests identify as `EvolutyzBrainBot`, are rate-limited per host, retried with exponential backoff, and HTTP 429 `Retry-After` is honoured (repeated 429s abort the crawl). **LinkedIn and other login-walled platforms** (`CRAWL_RESTRICTED_DOMAINS`) can be registered (`APPROVED_ACCESS_ONLY`) but are never fetched; search-engine result pages are never fetched either. Playwright is an optional, disabled-by-default hook (not installed) used only for empty pages on sources that request it.
+
+**Security.** Only `http`/`https`; no credentials in URLs, no non-standard ports. Every request and every redirect hop is validated: hostname form, DNS resolution (every address must be public — private, loopback, link-local, multicast, reserved and 6to4/mapped forms are blocked), and the connection is pinned to the validated IP (TLS name preserved) so DNS rebinding cannot swap the target. Responses are size-capped on decoded bytes; XML is parsed with entity expansion disabled; env proxies are ignored. Each URL fails independently.
+
+**Provenance and trust.** Each page records original, final and canonical URL, domain, title/description/author, publication and modified dates, fetch time, and the source's trust class (official company/product, approved social, third party). Chunks carry this as `provenance` plus `trust: untrusted_source_data` and `verification: UNVERIFIED`. Third-party content is never treated as verified company fact, and crawled documents are never auto-approved. Hidden text (CSS-hidden, `hidden`, `aria-hidden`) is stripped before extraction; remaining page text is stored verbatim as data and never interpreted as instructions. Company statistics that differ across current pages (founded year, headcount, clients, …) are flagged in `claim_conflicts` with every source preserved.
+
+**Crawl-job recovery.** A worker claims a job atomically and gets a lease token; a background heartbeat (and every page) refreshes `heartbeat_at`, and every state write is conditional on the lease. If the worker dies or the queue message is lost, the job goes *stale* (no heartbeat for 5 minutes / queued for 30 minutes) and is recovered by exactly one conditional `UPDATE`: re-queued (lease cleared, so a zombie worker is fenced out) or failed with `MAX_ATTEMPTS_EXCEEDED` after `CRAWL_MAX_ATTEMPTS`. Recovery runs (a) when a worker starts, (b) every 5 minutes (`CRAWL_RECOVERY_SWEEP_SECONDS`, minimum 30 s) via the `recover_stale_crawls` task, which the dedicated `celery_beat` Compose service schedules and the worker executes (sweeps expire after one interval so they never pile up while no worker is running; **run exactly one Beat instance** because Beat has no leader election: the service has a fixed `container_name` so Compose refuses to scale it, and the worker must not be started with `-B`; the task is idempotent and race-free, so an accidental duplicate would be wasteful but harmless), (c) when someone starts a new crawl (a stale active job is abandoned and replaced, so a source is never locked out), and (d) via `POST /knowledge/crawl-jobs/{id}/retry` for FAILED or stale jobs (permissions re-checked, attempt cap enforced, healthy jobs refused with 409). Re-running is idempotent: pages upsert by URL, unchanged pages are skipped and documents dedupe by content hash. Every recovery is recorded in the job's `events`.
+
+**Concurrent ingestion.** Two workers ingesting identical content (or the same page) race on `uq_documents_scope_content_hash` / `uq_web_page_revisions_*`. The loser's inserts roll back to a SAVEPOINT (the page's pending fetch state survives), its stored objects are removed, and the page is re-evaluated against the winner's committed rows: `DUPLICATE_CONTENT`, `UNCHANGED` or the next revision number. Never an unexpected error, a duplicate document or duplicate chunks. Any *other* integrity error still surfaces.
+
+**Conflict-detection isolation.** Claim-conflict detection runs in a SAVEPOINT inside the document-completion transaction. An application or data error rolls back only the savepoint; the chunks, the revision activation and the `COMPLETED`/`PROCESSED` statuses are kept, the failure is logged with its traceback, and a `CONFLICT_DETECTION_FAILED` warning is recorded on the ingestion job and the document (visible in `GET /knowledge/jobs/{id}`). Serious database failures (lost connection, deadlock, lock timeout, schema errors) are never hidden: they fail/retry the job visibly. Conflicts are recomputed from all current pages on every activation, so the next successful one self-heals.
+
+**One exclusion rule.** `url_policy.exclusion_reason` is the single rule used for seed validation (API and registration), sitemap/feed/link discovery, fetching and reingest. Source-specific `excluded_paths` are explicit restrictions applied to *every* URL including seeds; the built-in heuristics (login/account/admin/search/pagination/static files) and `allowed_paths` apply to *discovered* URLs only, so an explicitly named seed is never dropped by a heuristic, with or without custom exclusions.
+
+**Versions and incremental updates.** Change detection hashes the *extracted* content; unchanged pages (also via ETag / Last-Modified) are skipped. A changed page creates a new revision and document; the previous version is kept (with its chunks) and only marked superseded once the new one is fully processed. Raw HTML is kept as evidence per revision.
+
+#### 2.1.4 Knowledge Governance (public vs curated internal knowledge)
+
+Code: `app/brain/knowledge/governance.py`, `app/brain/retrieval/evidence.py`, `app/brain/crawler/claims.py`; API under `/api/v1/knowledge`.
+
+**Three separate decisions.** `approval_status` = accepted as knowledge. `usage_permission` = may be used as *external marketing* evidence (`INTERNAL_ONLY`, `EXTERNAL_MARKETING_OK`, `REQUIRES_CLIENT_APPROVAL`, `UNDETERMINED`; default `UNDETERMINED`). `access_classification` (on the source) = who may *see* it. An approved document never becomes marketing-usable automatically, and a permitted-but-unapproved one is not retrievable either. Granting `EXTERNAL_MARKETING_OK` requires a **reviewer who is not the document's creator**, a written justification, a `PUBLIC` source and a non-rejected document; any editor may set a more restrictive value. It cannot be set at upload.
+
+**Provenance.** Every document is `PUBLIC_CRAWLED` (fetched by the crawler) or `INTERNAL_CURATED` (uploaded). The class is inherited by every chunk together with a citation-ready `provenance` block; mutable governance state is read from the document at retrieval time.
+
+**Document metadata.** Category, client entity, industry, document date, version label, source filename (`original_filename`), original source URL, approval, permission, provenance and supersession are first-class, filterable fields. Client entities come from a registry (`knowledge_entities`); nothing is inferred for unregistered names.
+
+**Supersession.** A reviewer can make a newer, approved, processed document replace older ones (same brand scope, not older by date). Old documents and their chunks remain fully available; they carry `superseded_at` / `superseded_by_id` / reason, and are excluded from default retrieval and from conflict detection. Only INTERNAL evaluation queries may retrieve them explicitly (`superseded=INCLUDE|ONLY`). Crawled page versions are superseded automatically by the crawler and cannot be changed by hand.
+
+**Entity-scoped conflicts.** Claims are attributed to a *subject*: an explicit registered entity in the sentence, then company self-reference ("we", "our"; "our client" is *not* the company), then an industry cue, then document metadata (document's client, product scope, official company website voice). Anything else is `AMBIGUOUS`: stored, flagged for review (`GET /claims/review`, `POST /claims/{id}/resolve`) and never put into a conflict. Conflicts exist only between claims about the same subject.
+
+**Retrieval isolation.** `EvidenceQuery` / `build_evidence_statement` is the single governed way to select chunks (Milestone 4's vector search must build on it). Every query is bound to one brand scope. The default audience, `EXTERNAL_MARKETING`, is **fail-closed and cannot be relaxed**: it returns only evidence whose document and source are `APPROVED`, whose permission is `EXTERNAL_MARKETING_OK`, whose source is `PUBLIC`, which is processed and **not superseded**. `INTERNAL_ONLY`, `REQUIRES_CLIENT_APPROVAL` and `UNDETERMINED` content is therefore never returned as approved marketing evidence; an attempt to relax these rules raises `EVIDENCE_POLICY_VIOLATION`. The `INTERNAL` audience (evaluation/review) may include other approval states, permissions and historical versions, honours access-classification visibility (`RESTRICTED` only for reviewers and the creator), and every filter (provenance, category, client entity, industry, document) is available to both.
 
 ### 2.2 AI Harness
 

@@ -67,9 +67,31 @@ class DomainValidationError(EvolutyzBaseException):
     code = "VALIDATION_FAILED"
 
 
+class EvidencePolicyError(DomainValidationError):
+    """A retrieval request tried to relax a mandatory governance rule (e.g. external marketing + superseded)."""
+    code = "EVIDENCE_POLICY_VIOLATION"
+
+
 class NoApprovedConstitutionError(NotFoundError):
     """No approved, active Brand Constitution exists for the requested scope.
 
     Callers must treat this as a hard stop: brand rules are never invented or substituted.
     """
     code = "NO_APPROVED_CONSTITUTION"
+
+
+class PayloadTooLargeError(EvolutyzBaseException):
+    status_code = status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
+    code = "FILE_TOO_LARGE"
+
+
+class UnsupportedFileError(EvolutyzBaseException):
+    """Unsupported or mismatching file type / extension / content."""
+    status_code = status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
+    code = "UNSUPPORTED_FILE"
+
+
+class CrawlNotPermittedError(EvolutyzBaseException):
+    """The source may not be crawled (unapproved, approved-access-only, or restricted domain)."""
+    status_code = status.HTTP_403_FORBIDDEN
+    code = "CRAWL_NOT_PERMITTED"

@@ -87,6 +87,50 @@ class Settings(BaseSettings):
     def celery_backend(self) -> str:
         return self.CELERY_RESULT_BACKEND or self.REDIS_URL
 
+    # Knowledge ingestion (Milestone 3)
+    KNOWLEDGE_STORAGE_BACKEND: str = "local"          # "local" now; "s3"/"r2" planned
+    KNOWLEDGE_STORAGE_DIR: str = "var/knowledge"      # relative paths resolve against the backend root
+    INGESTION_MAX_UPLOAD_BYTES: int = 25 * 1024 * 1024
+    INGESTION_MAX_PDF_PAGES: int = 1000
+    INGESTION_MAX_EXTRACTED_CHARS: int = 5_000_000
+    INGESTION_MAX_UNCOMPRESSED_BYTES: int = 200 * 1024 * 1024  # DOCX zip-bomb guard
+    INGESTION_CHUNK_SIZE: int = 1200                  # target characters per chunk
+    INGESTION_CHUNK_OVERLAP: int = 150                # characters carried into the next chunk
+    INGESTION_MAX_ATTEMPTS: int = 5                   # total executions per job (auto + manual retries)
+    INGESTION_STALE_AFTER_SECONDS: int = 1800         # QUEUED/RUNNING jobs older than this may be re-claimed
+
+    # Public website ingestion / crawler (Milestone 3B)
+    CRAWL_USER_AGENT: str = "EvolutyzBrainBot/1.0 (+https://www.evolutyz.com/)"
+    CRAWL_ROBOTS_TOKEN: str = "EvolutyzBrainBot"      # product token matched against robots.txt groups
+    CRAWL_REQUEST_TIMEOUT_SECONDS: float = 15.0
+    CRAWL_REQUEST_DELAY_SECONDS: float = 1.0          # minimum gap between requests to one host
+    CRAWL_MAX_RETRIES: int = 2                        # per request (timeouts, connection errors, 5xx, 429)
+    CRAWL_BACKOFF_BASE_SECONDS: float = 1.0
+    CRAWL_MAX_RETRY_AFTER_SECONDS: float = 30.0       # longer Retry-After => fail the URL instead of waiting
+    CRAWL_MAX_RESPONSE_BYTES: int = 5 * 1024 * 1024
+    CRAWL_MAX_REDIRECTS: int = 5
+    CRAWL_DEFAULT_MAX_DEPTH: int = 2
+    CRAWL_DEFAULT_MAX_PAGES: int = 50
+    CRAWL_HARD_MAX_DEPTH: int = 5
+    CRAWL_HARD_MAX_PAGES: int = 500
+    CRAWL_MAX_DURATION_SECONDS: int = 1800
+    CRAWL_ALLOWED_PORTS: List[int] = [80, 443]
+    CRAWL_MIN_CONTENT_CHARS: int = 80                 # shorter extracted text counts as an empty page
+    CRAWL_MAX_SITEMAPS: int = 20
+    CRAWL_MAX_SITEMAP_URLS: int = 5000
+    # Crawl-job liveness (heartbeat/lease): a RUNNING job is stale only after NO heartbeat for the timeout,
+    # so long crawls that keep beating are never mis-detected; a QUEUED job is stale after the queue timeout.
+    CRAWL_MAX_ATTEMPTS: int = 3                       # total executions per crawl job (claims incl. recoveries)
+    CRAWL_HEARTBEAT_INTERVAL_SECONDS: float = 30.0
+    CRAWL_HEARTBEAT_TIMEOUT_SECONDS: int = 300
+    CRAWL_QUEUE_TIMEOUT_SECONDS: int = 1800
+    CRAWL_RECOVERY_SWEEP_SECONDS: int = 300           # period of the recover_stale_crawls task run by the celery_beat service (min 30)
+    CRAWL_JS_RENDERING_ENABLED: bool = False          # Playwright hook; off by default and not installed
+    # Login-walled / approved-access-only platforms: may be registered as sources but are NEVER fetched.
+    CRAWL_RESTRICTED_DOMAINS: List[str] = [
+        "linkedin.com", "facebook.com", "instagram.com", "x.com", "twitter.com",
+    ]
+
     # LLM & OpenRouter
     OPENROUTER_API_KEY: Optional[str] = None
     OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"

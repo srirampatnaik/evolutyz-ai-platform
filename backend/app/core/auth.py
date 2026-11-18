@@ -17,6 +17,8 @@ from app.core.exceptions import AuthenticationError, AuthorizationError
 class Role(str, Enum):
     BRAND_EDITOR = "brand_editor"      # create / edit / submit drafts, restore versions
     BRAND_REVIEWER = "brand_reviewer"  # approve / reject constitutions
+    KNOWLEDGE_EDITOR = "knowledge_editor"      # create sources, upload documents, retry jobs
+    KNOWLEDGE_REVIEWER = "knowledge_reviewer"  # approve / reject sources; sees RESTRICTED content
 
 
 @dataclass(frozen=True)

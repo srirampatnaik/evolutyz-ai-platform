@@ -4,3 +4,17 @@ from app.models.brand_constitution import (  # noqa: F401
     BrandConstitutionEvent,
     ConstitutionStatus,
 )
+from app.models.knowledge import (  # noqa: F401
+    Document,
+    DocumentChunk,
+    DocumentClaim,
+    IngestionJob,
+    KnowledgeEntity,
+    KnowledgeSource,
+)
+from app.models.crawl import (  # noqa: F401
+    ClaimConflict,
+    CrawlJob,
+    WebPage,
+    WebPageRevision,
+)

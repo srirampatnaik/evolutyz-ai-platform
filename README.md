@@ -67,7 +67,7 @@ cp .env.example .env
 # Start PostgreSQL (with pgvector) and Redis
 docker compose up -d postgres redis
 
-# Or start all services (PostgreSQL, Redis, Backend, Celery Worker, Frontend)
+# Or start all services (PostgreSQL, Redis, Backend, Celery Worker, Celery Beat, Frontend)
 docker compose up -d
 ```
 

@@ -71,7 +71,10 @@ services:
       - S3_ACCESS_KEY=${S3_ACCESS_KEY}
       - S3_SECRET_KEY=${S3_SECRET_KEY}
       - S3_REGION=${S3_REGION:-us-east-1}
+      - KNOWLEDGE_STORAGE_DIR=/app/var/knowledge
       - BACKEND_CORS_ORIGINS=["http://localhost:3000","http://127.0.0.1:3000"]
+    volumes:
+      - evolutyz_knowledge_data:/app/var/knowledge
     ports:
       - "${BACKEND_PORT:-8005}:8000"
     depends_on:
@@ -108,6 +111,9 @@ services:
       - EMBEDDING_PROVIDER=${EMBEDDING_PROVIDER:-openai}
       - EMBEDDING_MODEL=${EMBEDDING_MODEL:-text-embedding-3-small}
       - EMBEDDING_API_KEY=${EMBEDDING_API_KEY}
+      - KNOWLEDGE_STORAGE_DIR=/app/var/knowledge
+    volumes:
+      - evolutyz_knowledge_data:/app/var/knowledge
     depends_on:
       backend:
         condition: service_started
@@ -118,7 +124,32 @@ services:
     networks:
       - evolutyz-network
 
-  # 5. Frontend Next.js Application
+  # 5. Celery Beat scheduler (periodic stale-crawl recovery).
+  # EXACTLY ONE instance must run: Beat has no leader election. `container_name` is fixed on purpose so Compose
+  # refuses to scale it (`--scale celery_beat=2` errors). Do NOT add `-B` to the worker command. It only publishes
+  # schedule messages to Redis (the worker executes them), so it gets no API keys and no storage volume. The
+  # recovery task is idempotent and race-free, so an accidental duplicate would be wasteful but not harmful.
+  celery_beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: evolutyz-celery-beat
+    restart: unless-stopped
+    command: celery -A app.jobs.celery_app.celery_app beat --loglevel=info --schedule=/tmp/celerybeat-schedule --pidfile=
+    environment:
+      - ENVIRONMENT=${ENVIRONMENT:-development}
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/evolutyz_brain
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - CRAWL_RECOVERY_SWEEP_SECONDS=${CRAWL_RECOVERY_SWEEP_SECONDS:-300}
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - evolutyz-network
+
+  # 6. Frontend Next.js Application
   frontend:
     build:
       context: ./frontend
@@ -140,6 +171,8 @@ networks:
     driver: bridge
 
 volumes:
+  evolutyz_knowledge_data:
+    name: evolutyz_knowledge_data
   evolutyz_postgres_data:
     name: evolutyz_postgres_data
   evolutyz_redis_data:
