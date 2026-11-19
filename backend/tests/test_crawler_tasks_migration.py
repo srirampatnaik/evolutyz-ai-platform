@@ -4,10 +4,10 @@ import uuid
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import select, text
+from tests.db_roles import new_owner_engine  # privileged identity: DDL, TRUNCATE, trigger/migration proofs
 
 import app.brain.crawler.engine as engine_mod
-from app.core.config import settings
 from app.database.session import SyncSessionLocal
 from app.jobs.celery_app import celery_app
 from app.jobs.tasks import crawl_source, reingest_web_page
@@ -60,7 +60,7 @@ def _cfg():
 
 
 def test_migration_0006_roundtrip_and_objects():
-    cfg, engine = _cfg(), create_engine(settings.sync_database_uri)
+    cfg, engine = _cfg(), new_owner_engine()
     try:
         command.downgrade(cfg, "0005_knowledge_ingestion")
         with engine.begin() as c:
@@ -90,14 +90,18 @@ def test_downgrade_refuses_to_destroy_public_web_sources():
             command.downgrade(cfg, "0005_knowledge_ingestion")
         assert "Refusing to downgrade" in str(exc.value)
     finally:
-        with SyncSessionLocal() as s:
-            s.execute(text("DELETE FROM knowledge_sources")); s.commit()
+        engine = new_owner_engine()          # the runtime role never deletes source rows; this cleanup is privileged
+        try:
+            with engine.begin() as c:
+                c.execute(text("DELETE FROM knowledge_sources"))
+        finally:
+            engine.dispose()
         command.upgrade(cfg, "head")
 
 
 def test_existing_sources_and_documents_stay_valid_after_upgrade():
     """Pre-0006 rows (no web fields) remain valid: defaults apply and nothing is auto-approved."""
-    cfg, engine = _cfg(), create_engine(settings.sync_database_uri)
+    cfg, engine = _cfg(), new_owner_engine()
     try:
         command.downgrade(cfg, "0005_knowledge_ingestion")
         with engine.begin() as c:
@@ -121,7 +125,7 @@ def test_existing_sources_and_documents_stay_valid_after_upgrade():
 
 def test_migration_0007_roundtrip_defaults_and_constraints():
     """0007 adds crawl-job liveness columns and ingestion-job warnings; existing rows keep working."""
-    cfg, engine = _cfg(), create_engine(settings.sync_database_uri)
+    cfg, engine = _cfg(), new_owner_engine()
     try:
         command.downgrade(cfg, "0006_public_web_ingestion")
         with engine.begin() as c:

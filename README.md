@@ -43,6 +43,8 @@ evolutyz-ai-platform/
 │   └── implementation-roadmap.md # 12-milestone phased development roadmap
 │
 ├── docker-compose.yml            # Multi-service container orchestration
+├── db/                           # Role provisioning SQL (run by the db_provision service)
+├── scripts/                      # compose.sh (credential-safe compose wrapper), db_rotate_superuser.sh
 ├── .env.example                  # Environment configuration template
 └── README.md
 ```
@@ -60,15 +62,18 @@ evolutyz-ai-platform/
 ```bash
 cp .env.example .env
 ```
-*(Default host ports: Backend `8005`, Frontend `3005`, PostgreSQL `5435`, Redis `6385` to avoid collisions with any existing local services).*
+*(Default host ports: Backend `8005`, Frontend `3005`, PostgreSQL `5435`, Redis `6385` to avoid collisions with any existing local services; PostgreSQL is published on `127.0.0.1` only).*
+
+**Database credentials are not stored in `.env` or in the repository.** Create `~/.config/evolutyz/db.env` (directory `700`, file `600`) with three independent 64-character hex values, `POSTGRES_BOOTSTRAP_PASSWORD`, `EVOLUTYZ_MIGRATOR_PASSWORD` and `EVOLUTYZ_APP_PASSWORD`. The exact commands are in [docs/database-roles.md](docs/database-roles.md). Always run Compose through `scripts/compose.sh`, which passes that file to Compose with `--env-file`.
 
 ### 3. Start Infrastructure & Application via Docker Compose
 ```bash
 # Start PostgreSQL (with pgvector) and Redis
-docker compose up -d postgres redis
+scripts/compose.sh up -d postgres redis
 
-# Or start all services (PostgreSQL, Redis, Backend, Celery Worker, Celery Beat, Frontend)
-docker compose up -d
+# Or start everything. Order: postgres -> db_provision (roles) -> migrate (Alembic) -> backend, worker, beat, frontend.
+# The application connects as the restricted `evolutyz_app` role; migrations run in the one-shot `migrate` job.
+scripts/compose.sh up -d
 ```
 
 ### 4. Running Locally in Development Mode
@@ -80,8 +85,9 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# Run migrations
-alembic upgrade head
+# Run migrations (as evolutyz_migrator -> evolutyz_owner; there is no fallback to DATABASE_URL).
+# Set MIGRATION_DATABASE_URL yourself from ~/.config/evolutyz/db.env; see docs/database-roles.md.
+MIGRATION_ROLE=evolutyz_owner alembic upgrade head
 
 # Start FastAPI server
 uvicorn app.main:app --host 0.0.0.0 --port 8005 --reload
@@ -104,9 +110,13 @@ Visit [http://localhost:3005](http://localhost:3005) to view the Evolutyz AI Mar
 ## 🧪 Testing
 
 ### Backend Automated Tests
+The suite runs with the application connected as the restricted `evolutyz_app` role against an isolated `<db>_test`
+database. It reads the credentials from `~/.config/evolutyz/db.env` (override with `EVOLUTYZ_DB_ENV_FILE`) and takes the
+host and database name from `DATABASE_URL`; the superuser is used only to create and provision the test database.
 ```bash
 cd backend
 source .venv/bin/activate
+pip install -e ".[dev]"      # pytest, pytest-asyncio, pyyaml
 pytest
 ```
 
@@ -122,5 +132,6 @@ npm run build
 ## 📚 Documentation
 - [System Architecture](docs/architecture.md)
 - [Database Design](docs/database-design.md)
+- [Database Roles & Credentials](docs/database-roles.md)
 - [Implementation Roadmap](docs/implementation-roadmap.md)
 

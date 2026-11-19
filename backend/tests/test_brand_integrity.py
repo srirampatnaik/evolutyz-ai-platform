@@ -6,10 +6,10 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from httpx import AsyncClient
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
+from tests.db_roles import new_owner_engine  # privileged identity: DDL, TRUNCATE, trigger/migration proofs
 
-from app.core.config import settings
 
 BASE = "/api/v1/brand"
 EDITOR = {"X-Dev-User-Id": "alice", "X-Dev-Roles": "brand_editor"}
@@ -86,7 +86,7 @@ def _insert_pre_0003_data(conn):
 
 def test_migration_roundtrip_preserves_existing_records():
     cfg = _alembic_cfg()
-    engine = create_engine(settings.sync_database_uri)
+    engine = new_owner_engine()
     try:
         command.downgrade(cfg, "0002_brand_constitution")
         with engine.begin() as conn:
@@ -123,7 +123,7 @@ def test_migration_roundtrip_preserves_existing_records():
 def test_invariant_migration_fails_loudly_on_inconsistent_data():
     """An APPROVED+inactive row cannot be produced by the lifecycle; 0004 must refuse, not rewrite."""
     cfg = _alembic_cfg()
-    engine = create_engine(settings.sync_database_uri)
+    engine = new_owner_engine()
     try:
         command.downgrade(cfg, "0003_event_sequence")
         with engine.begin() as conn:
@@ -145,7 +145,7 @@ def test_full_downgrade_to_base_and_back():
     cfg = _alembic_cfg()
     try:
         command.downgrade(cfg, "0001_initial_pgvector")
-        engine = create_engine(settings.sync_database_uri)
+        engine = new_owner_engine()
         with engine.begin() as conn:
             tables = {r[0] for r in conn.execute(text("SELECT tablename FROM pg_tables WHERE schemaname='public'"))}
             assert "brand_constitutions" not in tables and "brand_constitution_events" not in tables

@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     POSTGRES_DB: str = "evolutyz_brain"
     DATABASE_URL: Optional[str] = None
     ASYNC_DATABASE_URL: Optional[str] = None
+    # Migration identity (Alembic only; never set on backend / worker / Beat). Migrations log in as the migrator and
+    # SET ROLE to the owner role. There is no fallback from DATABASE_URL; see alembic/env.py and docs/database-roles.md.
+    MIGRATION_DATABASE_URL: Optional[str] = None
+    MIGRATION_ROLE: Optional[str] = None
 
     @property
     def sync_database_uri(self) -> str:

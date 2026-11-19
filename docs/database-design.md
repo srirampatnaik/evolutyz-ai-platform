@@ -13,6 +13,7 @@ In accordance with production software engineering principles:
 - **Milestone 3B hardening (`0007_crawl_liveness_and_warnings`):** crawl-job heartbeat/lease/attempt cap/event log and `ingestion_jobs.warnings`.
 - **Knowledge governance (`0008_knowledge_governance`):** usage permission, provenance class, document metadata, supersession, entity registry, scoped claims.
 - **Source audit (`0009_knowledge_source_audit`):** append-only `knowledge_source_events` (actor, time, previous/new crawl config, mandatory comment).
+- **Runtime grants (`0010_runtime_grants`):** explicit privileges for the restricted runtime role `evolutyz_app` (three-role model: `evolutyz_owner` / `evolutyz_migrator` / `evolutyz_app`). Audit tables stay `SELECT` + `INSERT` only. See [database-roles.md](database-roles.md).
 - **Milestones 4–12:** Implement each domain entity through dedicated, reversible Alembic migrations alongside their corresponding business logic and tests. We do not prematurely generate unused tables.
 
 ---

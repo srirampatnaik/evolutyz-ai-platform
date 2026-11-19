@@ -5,15 +5,15 @@ services:
     container_name: evolutyz-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_USER: postgres            # fixed superuser name; used only by provisioning and local admin
+      POSTGRES_PASSWORD: ${POSTGRES_BOOTSTRAP_PASSWORD:?set POSTGRES_BOOTSTRAP_PASSWORD in the credentials file, see docs/database-roles.md}
       POSTGRES_DB: ${POSTGRES_DB:-evolutyz_brain}
     ports:
-      - "${POSTGRES_PORT:-5435}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5435}:5432"   # loopback only
     volumes:
       - evolutyz_postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-evolutyz_brain}"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${POSTGRES_DB:-evolutyz_brain}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -39,6 +39,53 @@ services:
     networks:
       - evolutyz-network
 
+  # 2a. One-shot, idempotent role provisioning. Runs as the bootstrap superuser BEFORE migrations on every `up`.
+  # It is the ONLY service (besides postgres itself) that receives the superuser credential. Credentials come from the
+  # external credentials file passed by scripts/compose.sh (--env-file); there are deliberately no defaults.
+  db_provision:
+    image: pgvector/pgvector:pg16
+    container_name: evolutyz-db-provision
+    restart: "no"
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        psql -v ON_ERROR_STOP=1 -q -f /db/provision_roles.sql &&
+        psql -v ON_ERROR_STOP=1 -q -f /db/set_role_passwords.sql
+    environment:
+      - PGHOST=postgres
+      - PGUSER=postgres
+      - "PGPASSWORD=${POSTGRES_BOOTSTRAP_PASSWORD:?set POSTGRES_BOOTSTRAP_PASSWORD in the credentials file}"
+      - PGDATABASE=${POSTGRES_DB:-evolutyz_brain}
+      - "EVOLUTYZ_MIGRATOR_PASSWORD=${EVOLUTYZ_MIGRATOR_PASSWORD:?set EVOLUTYZ_MIGRATOR_PASSWORD in the credentials file}"
+      - "EVOLUTYZ_APP_PASSWORD=${EVOLUTYZ_APP_PASSWORD:?set EVOLUTYZ_APP_PASSWORD in the credentials file}"
+    volumes:
+      - ./db:/db:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - evolutyz-network
+
+  # 2b. One-shot migration job. Logs in as evolutyz_migrator and SETs ROLE evolutyz_owner (see backend/alembic/env.py);
+  # then verifies the catalog against the runtime privilege manifest. It is the only service that receives the migrator
+  # credential. The backend, worker and Beat never get the migrator or superuser credentials and never run migrations.
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: evolutyz-migrate
+    restart: "no"
+    command: sh -c "alembic upgrade head && python -m app.database.privileges"
+    environment:
+      - ENVIRONMENT=${ENVIRONMENT:-development}
+      - "MIGRATION_DATABASE_URL=postgresql://evolutyz_migrator:${EVOLUTYZ_MIGRATOR_PASSWORD:?set EVOLUTYZ_MIGRATOR_PASSWORD in the credentials file}@postgres:5432/${POSTGRES_DB:-evolutyz_brain}"
+      - MIGRATION_ROLE=evolutyz_owner
+    depends_on:
+      db_provision:
+        condition: service_completed_successfully
+    networks:
+      - evolutyz-network
+
   # 3. Backend FastAPI Application
   backend:
     build:
@@ -46,14 +93,14 @@ services:
       dockerfile: Dockerfile
     container_name: evolutyz-backend
     restart: unless-stopped
-    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
     environment:
       - ENVIRONMENT=${ENVIRONMENT:-development}
       - DEV_AUTH_ENABLED=${DEV_AUTH_ENABLED:-false}
       - DEBUG=${DEBUG:-false}
       - PROJECT_NAME=${PROJECT_NAME:-Evolutyz AI Marketing Platform}
       - VERSION=${VERSION:-0.1.0}
-      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/evolutyz_brain
+      - "DATABASE_URL=postgresql://evolutyz_app:${EVOLUTYZ_APP_PASSWORD:?set EVOLUTYZ_APP_PASSWORD in the credentials file}@postgres:5432/${POSTGRES_DB:-evolutyz_brain}"
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
@@ -78,6 +125,8 @@ services:
     ports:
       - "${BACKEND_PORT:-8005}:8000"
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
@@ -101,7 +150,7 @@ services:
     command: celery -A app.jobs.celery_app.celery_app worker --loglevel=info
     environment:
       - ENVIRONMENT=${ENVIRONMENT:-development}
-      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/evolutyz_brain
+      - "DATABASE_URL=postgresql://evolutyz_app:${EVOLUTYZ_APP_PASSWORD:?set EVOLUTYZ_APP_PASSWORD in the credentials file}@postgres:5432/${POSTGRES_DB:-evolutyz_brain}"
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
@@ -117,6 +166,8 @@ services:
     depends_on:
       backend:
         condition: service_started
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
@@ -138,12 +189,14 @@ services:
     command: celery -A app.jobs.celery_app.celery_app beat --loglevel=info --schedule=/tmp/celerybeat-schedule --pidfile=
     environment:
       - ENVIRONMENT=${ENVIRONMENT:-development}
-      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/evolutyz_brain
+      - "DATABASE_URL=postgresql://evolutyz_app:${EVOLUTYZ_APP_PASSWORD:?set EVOLUTYZ_APP_PASSWORD in the credentials file}@postgres:5432/${POSTGRES_DB:-evolutyz_brain}"
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
       - CRAWL_RECOVERY_SWEEP_SECONDS=${CRAWL_RECOVERY_SWEEP_SECONDS:-300}
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
     networks:

@@ -5,9 +5,9 @@ import pytest
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
+from tests.db_roles import new_owner_engine  # privileged identity: DDL, TRUNCATE, trigger/migration proofs
 
-from app.core.config import settings
 
 TABLES = {"knowledge_sources", "documents", "document_chunks", "ingestion_jobs"}
 
@@ -24,7 +24,7 @@ def _tables(conn):
 
 
 def test_upgrade_downgrade_roundtrip_leaves_brand_tables_untouched():
-    cfg, engine = _cfg(), create_engine(settings.sync_database_uri)
+    cfg, engine = _cfg(), new_owner_engine()
     try:
         command.downgrade(cfg, "0004_approved_iff_active")
         with engine.begin() as conn:
@@ -39,7 +39,7 @@ def test_upgrade_downgrade_roundtrip_leaves_brand_tables_untouched():
 
 
 def test_integrity_objects_exist():
-    engine = create_engine(settings.sync_database_uri)
+    engine = new_owner_engine()
     with engine.begin() as conn:
         constraints = {r[0] for r in conn.execute(text(
             "SELECT conname FROM pg_constraint WHERE connamespace = 'public'::regnamespace"))}
@@ -61,7 +61,7 @@ def test_integrity_objects_exist():
 # ====================================================================== migration 0008 (knowledge governance)
 def test_migration_0008_backfills_provenance_and_links_existing_supersession():
     """Existing rows are classified from what they already say they are; nothing becomes marketing-usable."""
-    cfg, engine = _cfg(), create_engine(settings.sync_database_uri)
+    cfg, engine = _cfg(), new_owner_engine()
     ids = {k: f"00000000-0000-0000-0000-0000000000{n:02d}" for n, k in enumerate(("src", "web_old", "web_new", "up", "page", "ch1", "ch2", "rev1", "rev2"), 10)}
     try:
         command.downgrade(cfg, "0007_crawl_liveness_and_warnings")
@@ -111,7 +111,7 @@ def test_migration_0008_backfills_provenance_and_links_existing_supersession():
 
 
 def test_migration_0008_objects_and_reversal_guard():
-    cfg, engine = _cfg(), create_engine(settings.sync_database_uri)
+    cfg, engine = _cfg(), new_owner_engine()
     with engine.begin() as c:
         cons = {r[0] for r in c.execute(text("SELECT conname FROM pg_constraint WHERE connamespace='public'::regnamespace"))}
         idx = {r[0] for r in c.execute(text("SELECT indexname FROM pg_indexes WHERE schemaname='public'"))}

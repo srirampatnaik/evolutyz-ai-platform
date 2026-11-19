@@ -150,7 +150,8 @@ def test_beat_waits_for_redis_and_has_least_privilege(compose):
 
 
 def test_existing_services_are_unchanged_by_the_beat_addition(compose):
-    assert set(compose) == {"postgres", "redis", "backend", "celery_worker", "celery_beat", "frontend"}
+    # db_provision and migrate are the one-shot role-provisioning and migration jobs added by the role separation (A.1)
+    assert set(compose) == {"postgres", "redis", "db_provision", "migrate", "backend", "celery_worker", "celery_beat", "frontend"}
     assert compose["celery_worker"]["command"] == "celery -A app.jobs.celery_app.celery_app worker --loglevel=info"
     assert "evolutyz_knowledge_data:/app/var/knowledge" in compose["celery_worker"]["volumes"]
     assert "evolutyz_knowledge_data:/app/var/knowledge" in compose["backend"]["volumes"]

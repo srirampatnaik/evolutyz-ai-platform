@@ -12,13 +12,13 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from httpx import AsyncClient
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
+from tests.db_roles import new_owner_engine  # privileged identity: DDL, TRUNCATE, trigger/migration proofs
 
 import app.brain.knowledge.crawl_service as crawl_service
 from app.brain.knowledge.crawl_service import CrawlService
 from app.core.auth import Principal, Role
-from app.core.config import settings
 from app.core.exceptions import ConflictError
 from app.database.session import AsyncSessionLocal, SyncSessionLocal
 from tests.crawl_helpers import HOST, make_job, make_source
@@ -47,7 +47,7 @@ async def put(client, sid, body, headers=REVIEWER):
 
 
 def sql(statement: str, **params):
-    engine = create_engine(settings.sync_database_uri)
+    engine = new_owner_engine()
     try:
         with engine.begin() as conn:
             result = conn.execute(text(statement), params)
@@ -439,7 +439,7 @@ def test_migration_0009_objects():
 
 
 def test_migration_0009_roundtrip_and_downgrade_guard():
-    cfg, engine = _alembic_cfg(), create_engine(settings.sync_database_uri)
+    cfg, engine = _alembic_cfg(), new_owner_engine()
     sid = make_source(config=dict(STORED))
     insert_event(sid)
     try:

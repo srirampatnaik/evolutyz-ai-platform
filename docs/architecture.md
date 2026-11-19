@@ -262,7 +262,7 @@ Agents are thin LangGraph workflows:
 ## 4. Communication & Security Architecture
 
 1. **Client-to-Backend:** RESTful JSON APIs versioned under `/api/v1`, validated by Pydantic schemas, with CORS whitelisting.
-2. **Backend-to-Database:** SQLAlchemy 2.0 with asynchronous connection pooling (`asyncpg`) for API handlers and synchronous connections (`psycopg2`) for Alembic migrations and Celery workers.
+2. **Backend-to-Database:** SQLAlchemy 2.0 with asynchronous connection pooling (`asyncpg`) for API handlers and synchronous connections (`psycopg2`) for Celery workers. **Role separation:** the backend, worker and Beat connect as the restricted `evolutyz_app` role (no superuser, no ownership, `SELECT`/`INSERT` only on the append-only audit tables, so a compromised service cannot rewrite its own audit trail or disable the triggers). Migrations run in a separate one-shot `migrate` job as `evolutyz_migrator`, which assumes the `NOLOGIN` object owner `evolutyz_owner`; a one-shot `db_provision` job (superuser) prepares the roles first. Credentials live outside the repository (`~/.config/evolutyz/db.env`) and reach only the services that need them. See [database-roles.md](database-roles.md).
 3. **Backend-to-Broker:** Celery using Redis for reliable message delivery and state tracking.
 4. **Zero-Trust Tool Execution:** Agents do not interact directly with external APIs; all calls pass through the Harness Tool Gateway with rate limiting, timeouts, and circuit breakers.
 
