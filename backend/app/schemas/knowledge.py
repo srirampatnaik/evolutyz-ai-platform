@@ -1,4 +1,5 @@
 """Pydantic schemas for knowledge sources, documents, chunks and ingestion jobs."""
+import re
 import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional
@@ -6,7 +7,9 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
-from app.brain.crawler.url_policy import UrlNotAllowed, same_site, validate_url_syntax
+from app.brain.crawler.url_policy import (
+    UrlNotAllowed, is_restricted_domain, normalize_host, same_site, validate_url_syntax,
+)
 from app.core.config import settings
 from datetime import date as date_type
 
@@ -38,6 +41,38 @@ def validate_http_url(value: str) -> str:
     return value.strip()
 
 
+_HOST_LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def validate_render_host(value: str) -> str:
+    """One exact public hostname (lowercased). No wildcards, schemes, ports, paths, credentials or IP literals;
+    punycode only. Reuses the crawler's URL policy so internal / blocked / restricted hosts are refused."""
+    host = (value or "").strip().lower()
+    labels = host.split(".")
+    if (not host or len(host) > 253 or len(labels) < 2 or not all(_HOST_LABEL.match(l) for l in labels)
+            or labels[-1].isdigit()):
+        raise ValueError(f"'{value}' is not an exact public hostname (no wildcards, schemes, ports, paths or IPs)")
+    try:
+        validate_url_syntax(f"https://{host}/")
+    except UrlNotAllowed as exc:
+        raise ValueError(f"'{host}' rejected: {exc.message}") from exc
+    if is_restricted_domain(host):
+        raise ValueError(f"'{host}' is an approved-access-only platform and is never fetched automatically")
+    return host
+
+
+def validate_render_hosts(hosts: List[str]) -> List[str]:
+    out, seen = [], set()
+    for raw in hosts:
+        host = validate_render_host(raw)
+        key = normalize_host(host)          # www.x and x are the same site for the crawler
+        if key in seen:
+            raise ValueError(f"duplicate host '{host}'")
+        seen.add(key)
+        out.append(host)
+    return out
+
+
 class CrawlConfig(BaseModel):
     """Per-source crawl limits. Every value is clamped to the global hard limits at crawl time."""
 
@@ -53,6 +88,13 @@ class CrawlConfig(BaseModel):
     use_feeds: bool = True
     feed_urls: List[str] = Field(default_factory=list, max_length=10)
     render_js: bool = False
+    # Exact extra hostnames the (future) JS renderer may load sub-resources from. Reviewer-only, audited.
+    render_allowed_hosts: List[str] = Field(default_factory=list, max_length=10)
+
+    @field_validator("render_allowed_hosts")
+    @classmethod
+    def _render_hosts(cls, v: List[str]) -> List[str]:
+        return validate_render_hosts(v)
 
     @field_validator("allowed_paths", "excluded_paths")
     @classmethod
@@ -101,6 +143,9 @@ class SourceCreate(BaseModel):
 
     @model_validator(mode="after")
     def _url_required(self) -> "SourceCreate":
+        if self.crawl_config and (self.crawl_config.render_js or self.crawl_config.render_allowed_hosts):
+            raise ValueError("render_js / render_allowed_hosts cannot be set when a source is created; "
+                             "use PUT /sources/{id}/crawl-config (reviewer-only, audited)")
         if self.source_type in URL_REQUIRED_TYPES and not self.source_url:
             raise ValueError(f"source_url is required for {self.source_type.value} sources")
         if self.source_type in WEB_TYPES:
@@ -529,3 +574,46 @@ class ClaimResolve(BaseModel):
             if self.subject_type == "INDUSTRY" and not slugify(self.industry or ""):
                 raise ValueError("industry is required for INDUSTRY")
         return self
+
+
+class CrawlConfigUpdate(BaseModel):
+    """Reviewer-only, audited change of the JS-rendering settings. Other crawl settings are never touched."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    render_js: Optional[bool] = None
+    render_allowed_hosts: Optional[List[str]] = Field(default=None, max_length=10)
+    comment: str = Field(min_length=1, max_length=2000, description="Mandatory review comment (audited)")
+
+    @field_validator("render_allowed_hosts")
+    @classmethod
+    def _hosts(cls, v: Optional[List[str]]) -> Optional[List[str]]:
+        return None if v is None else validate_render_hosts(v)
+
+    @field_validator("comment")
+    @classmethod
+    def _comment(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("a review comment is required")
+        return v
+
+    @model_validator(mode="after")
+    def _something_to_change(self) -> "CrawlConfigUpdate":
+        if self.render_js is None and self.render_allowed_hosts is None:
+            raise ValueError("provide render_js and/or render_allowed_hosts")
+        return self
+
+
+class SourceEventRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    seq: int
+    source_id: uuid.UUID
+    event_type: str
+    actor_id: str
+    previous_config: Optional[Dict[str, Any]] = None
+    new_config: Optional[Dict[str, Any]] = None
+    comment: Optional[str] = None
+    created_at: datetime

@@ -200,7 +200,8 @@ async def retry_job(job_id: uuid.UUID, svc: KnowledgeService = Depends(_svc), us
 # ====================================================================== public web crawling (Milestone 3B)
 from app.brain.knowledge.crawl_service import CrawlService  # noqa: E402
 from app.schemas.knowledge import (  # noqa: E402
-    ConflictRead, CrawlJobRead, CrawlRequest, ReingestResponse, RevisionRead, WebPageDetail, WebPageRead,
+    ConflictRead, CrawlConfigUpdate, CrawlJobRead, CrawlRequest, ReingestResponse, RevisionRead,
+    SourceEventRead, WebPageDetail, WebPageRead,
 )
 
 
@@ -224,6 +225,24 @@ async def crawl_source(
     """Queue a crawl of an APPROVED public source. Only the source's own domain is crawled.
     A stale active crawl (dead worker / lost message) is abandoned automatically and replaced."""
     return _job_read(await svc.start_crawl(source_id, user, body))
+
+
+@router.put("/sources/{source_id}/crawl-config", response_model=SourceRead)
+async def update_crawl_config(source_id: uuid.UUID, body: CrawlConfigUpdate,
+                              svc: CrawlService = Depends(_crawl_svc), user: Principal = Reviewer):
+    """Reviewer-only, audited: enable/disable JS rendering and set the exact extra hosts the renderer may load from.
+
+    Only ``render_js`` and ``render_allowed_hosts`` can change; every other crawl setting is preserved. A review
+    comment is mandatory. Refused while a crawl is queued or running. Each change appends an immutable audit event
+    (actor, time, previous and new configuration, comment); read them with GET /sources/{id}/events."""
+    return await svc.update_crawl_config(source_id, user, body)
+
+
+@router.get("/sources/{source_id}/events", response_model=List[SourceEventRead])
+async def list_source_events(source_id: uuid.UUID, limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+                             svc: CrawlService = Depends(_crawl_svc), user: Principal = AnyKnowledgeUser):
+    """Append-only audit trail of security-relevant source changes, newest first."""
+    return await svc.list_source_events(source_id, user, limit, offset)
 
 
 @router.post("/crawl", response_model=CrawlJobRead, status_code=status.HTTP_202_ACCEPTED)

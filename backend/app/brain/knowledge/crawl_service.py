@@ -3,6 +3,7 @@
 The crawl itself runs in the Celery worker (app.brain.crawler.engine). Here we only validate that a
 crawl is PERMITTED, create the job, and enqueue it.
 """
+import copy
 import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
@@ -20,16 +21,29 @@ from app.core.logging import logger
 from app.brain.crawler import recovery
 from app.brain.crawler.queue import enqueue_crawl_job, enqueue_page_reingest
 from app.brain.crawler.url_policy import (
-    UrlNotAllowed, exclusion_reason, is_restricted_domain, same_site, validate_url_syntax,
+    UrlNotAllowed, exclusion_reason, is_restricted_domain, normalize_host, same_site, validate_url_syntax,
 )
 from app.brain.knowledge.service import KnowledgeService
 from app.models.crawl import ClaimConflict, CrawlJob, CrawlJobStatus, WebPage, WebPageRevision
-from app.models.knowledge import ApprovalStatus, CrawlPolicy, CrawlStatus, KnowledgeSource
-from app.schemas.knowledge import CrawlConfig, CrawlRequest
+from app.models.knowledge import (
+    ApprovalStatus, CrawlPolicy, CrawlStatus, KnowledgeSource, KnowledgeSourceEvent, SourceEventType,
+)
+from app.schemas.knowledge import CrawlConfig, CrawlConfigUpdate, CrawlRequest
 
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+async def lock_source_row(session: AsyncSession, source_id: uuid.UUID) -> Optional[KnowledgeSource]:
+    """``SELECT ... FOR UPDATE`` on the source row, with attributes refreshed AFTER the lock is granted.
+
+    The ONE lock point shared by crawl start, crawl retry and crawl-config updates: they serialise on this row, so a
+    crawl can never start midway through a configuration change (and a change can never slip in midway through a
+    crawl start). The lock is held until the caller's transaction commits or rolls back."""
+    return (await session.execute(
+        select(KnowledgeSource).where(KnowledgeSource.id == source_id).with_for_update()
+        .execution_options(populate_existing=True))).scalar_one_or_none()
 
 
 class CrawlService:
@@ -85,9 +99,17 @@ class CrawlService:
                 {"excluded_seeds": excluded[:5]})
         return base
 
+    async def _locked_source(self, source_id: uuid.UUID, p: Principal) -> KnowledgeSource:
+        """Lock the source row (see ``lock_source_row``), then apply the same visibility rule as ``get_source``."""
+        src = await lock_source_row(self.session, source_id)
+        if src is None or not self.knowledge._source_visible(src, p):
+            raise NotFoundError("Knowledge source not found.", {"id": str(source_id)})
+        return src
+
     # ------------------------------------------------------------------ crawl jobs
     async def start_crawl(self, source_id: uuid.UUID, p: Principal, req: Optional[CrawlRequest] = None) -> CrawlJob:
-        src = await self.knowledge.get_source(source_id, p)
+        # The source row stays locked until the job row is committed below: config updates wait for it.
+        src = await self._locked_source(source_id, p)
         self._assert_crawlable(src)
         options = self.resolve_options(src, req)
         active = (await self.session.execute(select(CrawlJob).where(
@@ -133,7 +155,7 @@ class CrawlService:
         crawl per source. Retried crawls are idempotent: unchanged pages are skipped, pages upsert by URL and
         documents dedupe by content hash."""
         job = await self.get_crawl_job(job_id, p)
-        src = await self.knowledge.get_source(job.source_id, p)
+        src = await self._locked_source(job.source_id, p)   # same lock as start_crawl / config updates
         self._assert_crawlable(src)   # permissions are re-checked: approval / approved-access-only still apply
         source_id, retry_id = src.id, job.id   # plain values: ORM objects are expired by a rollback
         require = and_(CrawlJob.status == CrawlJobStatus.FAILED.value) | recovery.stale_clause()
@@ -191,6 +213,75 @@ class CrawlService:
             raise NotFoundError("Crawl job not found.", {"id": str(job_id)})
         await self.knowledge.get_source(job.source_id, p)   # visibility / classification
         return job
+
+    # ------------------------------------------------------------------ crawl configuration (audited)
+    @staticmethod
+    def _assert_config_editable(src: KnowledgeSource) -> None:
+        if not src.source_url or not src.domain or src.crawl_policy != CrawlPolicy.AUTO.value \
+                or is_restricted_domain(src.domain):
+            raise CrawlNotPermittedError(
+                "Approved-access-only sources (and sources without a URL) have no crawl configuration; "
+                "they are never fetched automatically.", {"code": "APPROVED_ACCESS_ONLY", "id": str(src.id)})
+        if src.approval_status == ApprovalStatus.REJECTED.value:
+            raise ConflictError("A rejected source cannot be reconfigured.",
+                                {"code": "SOURCE_REJECTED", "id": str(src.id)})
+
+    async def update_crawl_config(self, source_id: uuid.UUID, p: Principal, req: CrawlConfigUpdate) -> KnowledgeSource:
+        """Change ``render_js`` / ``render_allowed_hosts`` and write the audit event in ONE transaction.
+
+        The source row is locked first (shared with crawl start / retry), then the "no active crawl" check, the
+        change and the append-only audit event happen under that lock. Unrelated crawl settings are preserved
+        exactly as stored; the event records the full previous and new ``crawl_config``."""
+        src = await self._locked_source(source_id, p)
+        self._assert_config_editable(src)
+        active = (await self.session.execute(select(CrawlJob.id, CrawlJob.status).where(
+            CrawlJob.source_id == src.id, CrawlJob.status.in_(list(recovery.ACTIVE))).limit(1))).first()
+        if active is not None:
+            raise ConflictError("The crawl configuration cannot be changed while a crawl is queued or running.",
+                                {"code": "CRAWL_ACTIVE", "job_id": str(active.id), "status": active.status})
+
+        previous = copy.deepcopy(src.crawl_config) if src.crawl_config is not None else None
+        new = dict(previous or {})
+        if req.render_js is not None:
+            new["render_js"] = req.render_js
+        if req.render_allowed_hosts is not None:
+            new["render_allowed_hosts"] = list(req.render_allowed_hosts)
+        before = ((previous or {}).get("render_js", False), list((previous or {}).get("render_allowed_hosts", [])))
+        after = (bool(new.get("render_js", False)), list(new.get("render_allowed_hosts", [])))
+        if after[1] and not after[0]:
+            raise DomainValidationError(
+                "render_allowed_hosts requires render_js to be enabled; clear the hosts to disable rendering.",
+                {"render_js": after[0], "render_allowed_hosts": after[1]})
+        own = normalize_host(src.domain)
+        redundant = [h for h in after[1] if normalize_host(h) == own]
+        if redundant:
+            raise DomainValidationError("The source's own host is always allowed; do not list it.",
+                                        {"redundant": redundant})
+        if before == after:
+            raise ConflictError("The requested rendering settings are already in effect; nothing was changed.",
+                                {"code": "NO_CHANGE"})
+        try:
+            CrawlConfig(**new)   # the resulting stored config must still be a valid CrawlConfig
+        except Exception as exc:
+            raise DomainValidationError(f"Resulting crawl configuration is invalid: {str(exc)[:300]}")
+
+        self.session.add(KnowledgeSourceEvent(
+            source_id=src.id, event_type=SourceEventType.CRAWL_CONFIG_UPDATED.value, actor_id=p.user_id,
+            previous_config=previous, new_config=new, comment=req.comment))
+        src.crawl_config = new
+        src.updated_at = _now()
+        await self.session.commit()
+        await self.session.refresh(src)
+        logger.info(f"[crawler] crawl_config of source {src.id} updated by {p.user_id}: "
+                    f"render_js={after[0]} hosts={len(after[1])}")
+        return src
+
+    async def list_source_events(self, source_id: uuid.UUID, p: Principal, limit: int = 50,
+                                 offset: int = 0) -> List[KnowledgeSourceEvent]:
+        await self.knowledge.get_source(source_id, p)
+        stmt = (select(KnowledgeSourceEvent).where(KnowledgeSourceEvent.source_id == source_id)
+                .order_by(KnowledgeSourceEvent.seq.desc()).limit(limit).offset(offset))
+        return list((await self.session.execute(stmt)).scalars().all())
 
     # ------------------------------------------------------------------ pages
     async def list_pages(self, source_id: uuid.UUID, p: Principal, status: Optional[str] = None,

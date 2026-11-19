@@ -11,6 +11,7 @@ from app.models.knowledge import (  # noqa: F401
     IngestionJob,
     KnowledgeEntity,
     KnowledgeSource,
+    KnowledgeSourceEvent,
 )
 from app.models.crawl import (  # noqa: F401
     ClaimConflict,

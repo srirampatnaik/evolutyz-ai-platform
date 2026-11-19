@@ -59,7 +59,7 @@ async def clean_brand_tables(migrated_test_database):
     async def _truncate():
         async with async_engine.begin() as conn:
             await conn.execute(text(
-                "TRUNCATE brand_constitution_events, brand_constitutions, claim_conflicts, web_page_revisions, "
+                "TRUNCATE brand_constitution_events, brand_constitutions, knowledge_source_events, claim_conflicts, web_page_revisions, "
                 "web_pages, crawl_jobs, ingestion_jobs, document_claims, document_chunks, documents, knowledge_entities, "
                 "knowledge_sources CASCADE"))
 

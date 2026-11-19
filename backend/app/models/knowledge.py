@@ -193,6 +193,42 @@ class KnowledgeSource(UUIDMixin, TimestampMixin, Base):
     created_by: Mapped[str] = mapped_column(String(100), nullable=False)
 
 
+class SourceEventType(str, enum.Enum):
+    CRAWL_CONFIG_UPDATED = "CRAWL_CONFIG_UPDATED"
+
+
+class KnowledgeSourceEvent(UUIDMixin, Base):
+    """Append-only audit trail of security-relevant source changes (UPDATE and DELETE are blocked by a trigger).
+
+    ``previous_config`` / ``new_config`` are the full ``crawl_config`` JSON before and after the change. The FK is
+    RESTRICT, so a source that has audit history cannot be deleted.
+    """
+
+    __tablename__ = "knowledge_source_events"
+    __table_args__ = (
+        Index("ix_knowledge_source_events_source", "source_id", "seq"),
+        Index("uq_knowledge_source_events_seq", "seq", unique=True),
+        CheckConstraint(_in("event_type", SourceEventType), name="ck_knowledge_source_events_type"),
+        CheckConstraint(
+            "event_type <> 'CRAWL_CONFIG_UPDATED' OR (comment IS NOT NULL AND length(btrim(comment)) > 0 "
+            "AND new_config IS NOT NULL)",
+            name="ck_knowledge_source_events_config_complete"),
+    )
+
+    # Database-generated, strictly increasing: the authoritative order (created_at can tie within a transaction).
+    seq: Mapped[int] = mapped_column(
+        BigInteger, server_default=text("nextval('knowledge_source_events_seq_seq')"), nullable=False)
+    source_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("knowledge_sources.id", ondelete="RESTRICT"), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    actor_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    previous_config: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSONB, nullable=True)
+    new_config: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSONB, nullable=True)
+    comment: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False)
+
+
 class Document(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "documents"
     __table_args__ = (

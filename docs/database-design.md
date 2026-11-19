@@ -12,6 +12,7 @@ In accordance with production software engineering principles:
 - **Milestone 3B (Public Website Ingestion):** Extends `knowledge_sources` and `documents`; adds `crawl_jobs`, `web_pages`, `web_page_revisions`, `claim_conflicts` (`0006_public_web_ingestion`).
 - **Milestone 3B hardening (`0007_crawl_liveness_and_warnings`):** crawl-job heartbeat/lease/attempt cap/event log and `ingestion_jobs.warnings`.
 - **Knowledge governance (`0008_knowledge_governance`):** usage permission, provenance class, document metadata, supersession, entity registry, scoped claims.
+- **Source audit (`0009_knowledge_source_audit`):** append-only `knowledge_source_events` (actor, time, previous/new crawl config, mandatory comment).
 - **Milestones 4–12:** Implement each domain entity through dedicated, reversible Alembic migrations alongside their corresponding business logic and tests. We do not prematurely generate unused tables.
 
 ---
@@ -251,6 +252,22 @@ Existing fields reused unchanged: `approval_status` (+ reviewer fields), `title`
 **`document_claims`** — one row per extracted claim of **every** processed document (uploads and crawled pages): `metric`, `value`, `snippet`, `chunk_index`, `page`, and the attributed **subject** (`subject_type` ∈ `COMPANY`/`CLIENT`/`PRODUCT`/`INDUSTRY`/`AMBIGUOUS`, `subject_key`, `subject_label`, `attribution` = how it was decided, `ambiguity_reason`). `AMBIGUOUS` claims always carry an `OPEN` review item (`CHECK`) and may later be `RESOLVED` (reviewer assigns a registered subject) or `DISMISSED`; decisions survive re-processing.
 
 **`claim_conflicts`** gains `subject_type`, `subject_key`, `subject_label`; its unique key becomes `(scope_key, subject_type, subject_key, metric)`. A client's "10 countries" and the company's "30 countries" are different subjects and never conflict. Only processed, non-superseded, non-rejected documents count, and `AMBIGUOUS` or `DISMISSED` claims are excluded.
+
+#### Knowledge source audit (implemented, migration `0009`)
+
+**`knowledge_source_events`** — append-only audit trail of security-relevant source changes. Today it records `CRAWL_CONFIG_UPDATED` (changes to `render_js` / `render_allowed_hosts` via `PUT /sources/{id}/crawl-config`); other source-level decisions can be added as new `event_type` values (the `CHECK` list is the allow-list).
+
+| Column | Notes |
+|---|---|
+| `id`, `seq` | `seq` comes from a database sequence: strictly increasing, the authoritative order (`created_at` can tie within a transaction) |
+| `source_id` | FK to `knowledge_sources`, **`ON DELETE RESTRICT`**: a source with audit history cannot be deleted |
+| `event_type` | `CHECK` allow-list (`CRAWL_CONFIG_UPDATED`) |
+| `actor_id` | the acting reviewer |
+| `previous_config`, `new_config` | the full `crawl_config` JSON before and after (`previous_config` is `null` for a source that had none) |
+| `comment` | mandatory for `CRAWL_CONFIG_UPDATED` (`CHECK`: non-blank, and `new_config` present) |
+| `created_at` | server time |
+
+A `BEFORE UPDATE OR DELETE` trigger (`trg_knowledge_source_events_append_only`) raises on any modification, so history cannot be edited or removed through normal SQL. `TRUNCATE` is intentionally not guarded (the test suite needs it); production database roles must not hold `TRUNCATE` on this table. The migration is additive and reversible; the downgrade **refuses** while events exist.
 
 #### `content_exemplars` (Milestone 5)
 Approved, high-performing marketing artifacts used as gold-standard few-shot exemplars.
