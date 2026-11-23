@@ -17,10 +17,19 @@ def test_rendered_pages_prefer_the_h1_over_the_static_spa_title():
     assert ex.title == "Real Page Heading" and ex.markdown.startswith("# Real Page Heading")
 
 
-def test_prefer_h1_ignores_missing_or_absurd_headings():
-    assert extract_page(page("<p>" + SENTENCE * 4 + "</p>"), "https://x.example/a", prefer_h1=True).title == "Site | Generic Title"
-    assert extract_page(page("<h1>Hi</h1><p>" + SENTENCE * 4 + "</p>"), "https://x.example/a", prefer_h1=True).title == "Site | Generic Title"
-    assert extract_page(page(f"<h1>{'x' * 300}</h1><p>{SENTENCE * 4}</p>"), "https://x.example/a", prefer_h1=True).title == "Site | Generic Title"
+def test_without_a_usable_h1_a_rendered_page_gets_a_unique_title_from_its_url_slug():
+    para = "<p>" + SENTENCE * 4 + "</p>"
+    assert extract_page(page(para), "https://x.example/our-story/", prefer_h1=True).title == "Our Story"
+    assert extract_page(page("<h1>Hi</h1>" + para), "https://x.example/case-studies/acme-platform", prefer_h1=True).title == "Acme Platform"
+    assert extract_page(page(f"<h1>{'x' * 300}</h1>{para}"), "https://x.example/a_b", prefer_h1=True).title == "A B"
+
+
+def test_the_site_root_keeps_its_meta_title_and_carousel_h1s_are_not_used():
+    para = "<p>" + SENTENCE * 4 + "</p>"
+    assert extract_page(page(para), "https://x.example/", prefer_h1=True).title == "Site | Generic Title"
+    assert extract_page(page("<h1>Slide one heading</h1><h1>Slide two heading</h1>" + para), "https://x.example/", prefer_h1=True).title == "Site | Generic Title"
+    assert extract_page(page("<h1>Slide one heading</h1><h1>Slide two heading</h1>" + para), "https://x.example/a/b-c", prefer_h1=True).title == "B C"
+    assert extract_page(page("<h1>Same heading</h1><h1>Same heading</h1>" + para), "https://x.example/a", prefer_h1=True).title == "Same heading"
 
 
 def test_scroll_reveal_animation_text_is_kept_but_real_hiding_is_still_dropped():

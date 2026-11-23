@@ -15,7 +15,7 @@ from app.core.exceptions import LLMUnavailableError
 class LLMClient(Protocol):
     model: str
 
-    async def complete_json(self, system: str, user: str, *, max_tokens: int = 4000) -> Dict[str, Any]: ...
+    async def complete_json(self, system: str, user: str, *, max_tokens: int = 8000) -> Dict[str, Any]: ...
 
 
 def parse_json_object(text: str) -> Dict[str, Any]:
@@ -34,8 +34,9 @@ class OpenRouterClient:
     def __init__(self, api_key: str, base_url: str, model: str, timeout: float = 120.0) -> None:
         self._key, self._base, self.model, self._timeout = api_key, base_url.rstrip("/"), model, timeout
 
-    async def complete_json(self, system: str, user: str, *, max_tokens: int = 4000) -> Dict[str, Any]:
-        payload = {"model": self.model, "max_tokens": max_tokens, "temperature": 0.4,
+    async def complete_json(self, system: str, user: str, *, max_tokens: int = 8000) -> Dict[str, Any]:
+        # No temperature: some current models do not list it as a supported parameter (OpenRouter catalog).
+        payload = {"model": self.model, "max_tokens": max_tokens,
                    "response_format": {"type": "json_object"},
                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
         try:

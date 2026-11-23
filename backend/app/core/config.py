@@ -151,6 +151,7 @@ class Settings(BaseSettings):
     OPENROUTER_API_KEY: Optional[str] = None
     OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
     DEFAULT_LLM_MODEL: str = "anthropic/claude-sonnet-5.5"   # verified present in the OpenRouter catalog (the old 3.5 id is not)
+    IMAGE_ASPECT_RATIO: str = "16:9"              # sent to the image API; empty = omit (for models without aspect_ratio)
     IMAGE_GENERATION_MODEL: Optional[str] = None   # an image-capable OpenRouter model; unset => image generation unavailable
 
     # Embeddings

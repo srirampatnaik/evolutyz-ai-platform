@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
-from urllib.parse import urljoin
+from urllib.parse import urlsplit, urljoin
 
 from bs4 import BeautifulSoup, Comment
 
@@ -187,6 +187,25 @@ def _fallback_markdown(soup) -> str:
     return "\n\n".join(lines)
 
 
+def _rendered_page_title(soup, url: str, meta_title: Optional[str]) -> Optional[str]:
+    """Title for a JavaScript-rendered page whose <title>/og:title is the app's static one. Use the visible <h1> only
+    when it is unambiguous (exactly one distinct, reasonably sized h1: carousels have several). Otherwise the site's
+    root keeps its meta title and every other page gets a deterministic, unique title from its URL slug."""
+    h1s = []
+    for h in soup.find_all("h1"):
+        text = " ".join(h.get_text(" ", strip=True).split())
+        if text and text not in h1s:
+            h1s.append(text)
+    if len(h1s) == 1 and 5 <= len(h1s[0]) <= 200:
+        return h1s[0]
+    segment = [x for x in urlsplit(url).path.split("/") if x]
+    if segment:
+        slug = re.sub(r"[-_]+", " ", segment[-1]).strip()
+        if slug:
+            return slug.title()
+    return meta_title
+
+
 def extract_page(html: bytes, url: str, http_last_modified: Optional[str] = None, prefer_h1: bool = False) -> ExtractedPage:
     """``prefer_h1``: single-page apps keep one static <title>/og:title on every route, so for JavaScript-rendered pages
     the visible <h1> is the better title."""
@@ -201,10 +220,7 @@ def extract_page(html: bytes, url: str, http_last_modified: Optional[str] = None
                   or (title_tag.get_text(strip=True) if title_tag else None)
                   or (soup.find("h1").get_text(" ", strip=True) if soup.find("h1") else None))
     if prefer_h1:
-        h1 = soup.find("h1")
-        h1_text = " ".join(h1.get_text(" ", strip=True).split()) if h1 else ""
-        if 5 <= len(h1_text) <= 200:
-            page.title = h1_text
+        page.title = _rendered_page_title(soup, url, page.title)
     page.description = _meta(soup, "description", "og:description", "twitter:description")
     page.author = (_meta(soup, "author", "article:author", "byline")
                    or _author_from_jsonld(ld)

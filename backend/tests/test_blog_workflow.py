@@ -187,25 +187,44 @@ async def test_image_generation_failure_modes(async_client: AsyncClient, use_llm
 
 
 # ------------------------------------------------------------------ real provider client (HTTP faked, no network)
-async def test_openrouter_image_client_retries_image_only_models_and_validates_the_reply(monkeypatch):
+async def test_openrouter_image_client_uses_the_dedicated_image_api(monkeypatch):
+    import json
     import httpx
     from app.llm.images import OpenRouterImageClient
 
-    seen = []
+    seen = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
-        import json
-        body = json.loads(request.content)
-        seen.append(body["modalities"])
-        if body["modalities"] == ["image", "text"]:
-            return httpx.Response(400, json={"error": "image-only model"})
-        url = "data:image/png;base64," + base64.b64encode(PNG).decode()
-        return httpx.Response(200, json={"choices": [{"message": {"images": [{"image_url": {"url": url}}]}}]})
+        seen["url"], seen["body"], seen["auth"] = str(request.url), json.loads(request.content), request.headers["authorization"]
+        return httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(PNG).decode()}]})
 
     real = httpx.AsyncClient
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
-    out = await OpenRouterImageClient("k", "https://example.invalid/api/v1", "some/image-only").generate("a prompt here")
-    assert out == PNG and seen == [["image", "text"], ["image"]]
+    out = await OpenRouterImageClient("k", "https://example.invalid/api/v1/", "google/gemini-2.5-flash-image").generate("a prompt here")
+    assert out == PNG and seen["url"] == "https://example.invalid/api/v1/images" and seen["auth"] == "Bearer k"
+    assert seen["body"] == {"model": "google/gemini-2.5-flash-image", "prompt": "a prompt here", "n": 1, "aspect_ratio": "16:9"}
+    seen.clear()
+    await OpenRouterImageClient("k", "https://example.invalid/api/v1", "m", aspect_ratio="").generate("a prompt here")
+    assert "aspect_ratio" not in seen["body"]
+
+
+async def test_openrouter_text_client_request_format(monkeypatch):
+    import json
+    import httpx
+    from app.llm.client import OpenRouterClient
+
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"], seen["body"] = str(request.url), json.loads(request.content)
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"ok": true}'}}]})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    out = await OpenRouterClient("k", "https://example.invalid/api/v1", "anthropic/claude-sonnet-5.5").complete_json("sys", "usr")
+    assert out == {"ok": True} and seen["url"] == "https://example.invalid/api/v1/chat/completions"
+    assert seen["body"]["model"] == "anthropic/claude-sonnet-5.5" and seen["body"]["response_format"] == {"type": "json_object"}
+    assert "temperature" not in seen["body"] and [m["role"] for m in seen["body"]["messages"]] == ["system", "user"]
 
 
 async def test_openrouter_image_client_never_leaks_the_key_in_errors(monkeypatch):
