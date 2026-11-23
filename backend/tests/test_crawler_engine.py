@@ -597,22 +597,20 @@ def test_conflict_clears_when_pages_agree_again(site, knowledge_storage_dir):
 
 
 # ------------------------------------------------------------------ optional JS rendering hook
+# (the full policy/broker/budget/failure tests live in tests/test_render.py; this keeps the original engine-level contract)
 def test_js_renderer_only_used_when_enabled_requested_and_page_is_empty(site, knowledge_storage_dir, monkeypatch):
-    site.add("/", "<html><body><div id='app'></div></body></html>")
-    calls = []
+    from tests.render_helpers import FakeBrowser, rendered_html
 
-    class FakeRenderer:
-        def render(self, url):
-            calls.append(url)
-            return article("Rendered", [LONG * 2]).encode()
+    site.add("/", "<html><body><div id='app'></div></body></html>")
+    browser = FakeBrowser(html=rendered_html("Rendered", [LONG * 2]))
 
     sid = make_source()
-    run_crawl(make_engine(site, knowledge_storage_dir, renderer=FakeRenderer()), sid, max_depth=0, render_js=True)
-    assert calls == [] and st(sid)["/"] == ("SKIPPED", "EMPTY_PAGE")          # disabled by default
+    run_crawl(make_engine(site, knowledge_storage_dir, renderer=browser), sid, max_depth=0, render_js=True)
+    assert browser.calls == [] and st(sid)["/"] == ("SKIPPED", "RENDER_DISABLED")  # globally disabled by default
     monkeypatch.setattr(settings, "CRAWL_JS_RENDERING_ENABLED", True)
     sid2 = make_source(scope="product:render")
-    run_crawl(make_engine(site, knowledge_storage_dir, renderer=FakeRenderer()), sid2, max_depth=0, render_js=True)
-    assert calls == [U("/")] and st(sid2)["/"][0] == "INGESTED"
+    run_crawl(make_engine(site, knowledge_storage_dir, renderer=browser), sid2, max_depth=0, render_js=True)
+    assert browser.calls == [U("/")] and st(sid2)["/"][0] == "INGESTED"
     sid3 = make_source(scope="product:norender")
-    run_crawl(make_engine(site, knowledge_storage_dir, renderer=FakeRenderer()), sid3, max_depth=0, render_js=False)
-    assert len(calls) == 1                                                    # source did not request rendering
+    run_crawl(make_engine(site, knowledge_storage_dir, renderer=browser), sid3, max_depth=0, render_js=False)
+    assert len(browser.calls) == 1                                                  # source did not request rendering

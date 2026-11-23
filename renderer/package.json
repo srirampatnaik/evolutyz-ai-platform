@@ -1,0 +1,10 @@
+{
+  "name": "evolutyz-renderer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Isolated Playwright server for JavaScript rendering. It has no network egress; every request is brokered by the worker.",
+  "main": "server.js",
+  "dependencies": {
+    "playwright": "1.60.0"
+  }
+}

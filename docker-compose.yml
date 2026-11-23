@@ -161,6 +161,9 @@ services:
       - EMBEDDING_MODEL=${EMBEDDING_MODEL:-text-embedding-3-small}
       - EMBEDDING_API_KEY=${EMBEDDING_API_KEY}
       - KNOWLEDGE_STORAGE_DIR=/app/var/knowledge
+      # JavaScript rendering: OFF unless explicitly enabled here AND per source (audited reviewer action).
+      - CRAWL_JS_RENDERING_ENABLED=${CRAWL_JS_RENDERING_ENABLED:-false}
+      - CRAWL_RENDERER_WS_ENDPOINT=ws://renderer:3000/render
     volumes:
       - evolutyz_knowledge_data:/app/var/knowledge
     depends_on:
@@ -174,6 +177,9 @@ services:
         condition: service_healthy
     networks:
       - evolutyz-network
+      - render-net   # the worker is the ONLY service on both networks; it brokers every browser request
+    sysctls:
+      - net.ipv4.ip_forward=0   # a dual-homed container must NEVER route between its networks (see docs/database-roles.md / architecture)
 
   # 5. Celery Beat scheduler (periodic stale-crawl recovery).
   # EXACTLY ONE instance must run: Beat has no leader election. `container_name` is fixed on purpose so Compose
@@ -202,6 +208,44 @@ services:
     networks:
       - evolutyz-network
 
+  # 5b. Isolated JavaScript renderer (Playwright + Chromium). Used only when rendering is enabled globally and per source.
+  # Isolation: it is on `render-net` ONLY, an `internal` network with no route to the internet or to any other service
+  # (the only other member is the worker, which answers every request the browser makes through its SafeFetcher). It publishes
+  # no ports, receives no environment secrets, runs as non-root with the Chromium sandbox ENABLED, a read-only root
+  # filesystem, no capabilities except the one the sandbox needs (SYS_CHROOT) and a seccomp profile that adds only the
+  # namespace syscalls the sandbox needs (Playwright's official profile, vendored unmodified). `expose_network` is never used.
+  renderer:
+    build:
+      context: ./renderer
+      dockerfile: Dockerfile
+    container_name: evolutyz-renderer
+    restart: unless-stopped
+    user: pwuser
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - SYS_CHROOT
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:./renderer/seccomp-chromium.json
+    tmpfs:
+      - /tmp:size=256m
+    shm_size: 512m
+    pids_limit: 512
+    mem_limit: 1536m
+    cpus: 1.5
+    healthcheck:
+      test: ["CMD", "node", "/srv/healthcheck.js"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    sysctls:
+      - net.ipv4.ip_forward=0
+    networks:
+      - render-net
+
   # 6. Frontend Next.js Application
   frontend:
     build:
@@ -222,6 +266,10 @@ services:
 networks:
   evolutyz-network:
     driver: bridge
+  # Renderer isolation: `internal: true` => no gateway, no route off this network. Members: renderer, celery_worker.
+  render-net:
+    driver: bridge
+    internal: true
 
 volumes:
   evolutyz_knowledge_data:

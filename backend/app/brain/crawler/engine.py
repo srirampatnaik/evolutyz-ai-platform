@@ -28,7 +28,10 @@ from app.brain.crawler.extractor import ExtractedPage, extract_page
 from app.brain.crawler.fetcher import FetchError, FetchResult, RobotsPolicy, SafeFetcher, load_robots
 from app.brain.crawler.pipeline import IngestOutcome, apply_page_metadata, ingest_extracted_page
 from app.brain.crawler import recovery
-from app.brain.crawler.renderer import JsRenderer
+from app.brain.crawler.renderer import (
+    JsRenderer, PlaywrightRenderer, RENDER_BLOCKED, RENDER_BUDGET_EXCEEDED, RENDER_DISABLED, RENDER_FAILED,
+    RENDERER_UNAVAILABLE, RenderBudget, RenderError, RenderPolicy, RenderRequest, RequestBroker,
+)
 from app.brain.crawler.url_policy import (
     UrlNotAllowed, builtin_exclusion, exclusion_reason, is_restricted_domain, normalize_host, normalize_url,
     same_site, validate_url_syntax,
@@ -74,6 +77,7 @@ class CrawlOptions:
     use_feeds: bool = True
     feed_urls: List[str] = field(default_factory=list)
     render_js: bool = False
+    render_allowed_hosts: List[str] = field(default_factory=list)   # exact hosts the browser may load from
     max_duration_seconds: int = 1800
 
     @classmethod
@@ -198,7 +202,8 @@ class CrawlEngine:
         stats: Dict[str, Any] = {k: 0 for k in (
             "pages_discovered", "pages_fetched", "pages_new_or_changed", "pages_unchanged", "pages_skipped",
             "pages_blocked", "pages_failed", "urls_excluded", "external_links_skipped",
-            "external_pages_registered", "sitemap_urls", "feed_urls", "sitemaps_fetched")}
+            "external_pages_registered", "sitemap_urls", "feed_urls", "sitemaps_fetched",
+        "pages_rendered", "render_blocked_assets")}
         stats["notes"] = []
         source = session.get(KnowledgeSource, source_id)
         try:
@@ -381,10 +386,12 @@ class CrawlEngine:
     def _fetch_and_ingest(self, session, ctx, stats, frontier, page: WebPage, url: str, depth: int,
                           force: bool = False, harvest_links: bool = True) -> Optional[IngestOutcome]:
         headers = {}
-        if page.etag and page.status in (PageStatus.INGESTED.value, PageStatus.UNCHANGED.value):
-            headers["If-None-Match"] = page.etag
-        if page.last_modified_header and page.status in (PageStatus.INGESTED.value, PageStatus.UNCHANGED.value):
-            headers["If-Modified-Since"] = page.last_modified_header
+        rendering_active = ctx.opts.render_js and settings.CRAWL_JS_RENDERING_ENABLED
+        if not rendering_active:   # render sources never use conditional GET: a 304 on the shell proves nothing
+            if page.etag and page.status in (PageStatus.INGESTED.value, PageStatus.UNCHANGED.value):
+                headers["If-None-Match"] = page.etag
+            if page.last_modified_header and page.status in (PageStatus.INGESTED.value, PageStatus.UNCHANGED.value):
+                headers["If-Modified-Since"] = page.last_modified_header
         page.fetch_attempts += 1
         page.last_fetched_at = _now()
         try:
@@ -431,14 +438,11 @@ class CrawlEngine:
         page.etag = (res.headers.get("etag") or "")[:300] or None
         page.last_modified_header = (res.headers.get("last-modified") or "")[:100] or None
         extracted = extract_page(res.body, res.final_url, res.headers.get("last-modified"))
-        if extracted.text_length < settings.CRAWL_MIN_CONTENT_CHARS and ctx.opts.render_js \
-                and settings.CRAWL_JS_RENDERING_ENABLED and self.renderer is not None:
-            try:   # robots already allowed this URL; the renderer re-validates sub-requests itself
-                extracted = extract_page(self.renderer.render(res.final_url), res.final_url,
-                                         res.headers.get("last-modified"))
-                extracted.method = "playwright"
-            except FetchError as exc:
-                stats["notes"].append(f"render failed for {url}: {exc.code}")
+        if extracted.text_length < settings.CRAWL_MIN_CONTENT_CHARS and ctx.opts.render_js:
+            rendered = self._render_page(session, ctx, stats, page, url, res)
+            if rendered is None:
+                return None                      # the page was marked (disabled / failed) by _render_page
+            extracted, res = rendered
 
         refusal = self._refusal(extracted)
         if refusal:
@@ -452,6 +456,81 @@ class CrawlEngine:
         if harvest_links and outcome is not None and not extracted.nofollow:
             self._harvest_links(session, ctx, stats, frontier, extracted, depth)
         return outcome
+
+    # ------------------------------------------------------------------ JavaScript rendering (fallback only)
+    def _get_renderer(self) -> Optional[JsRenderer]:
+        if self.renderer is None and settings.CRAWL_JS_RENDERING_ENABLED and settings.CRAWL_RENDERER_WS_ENDPOINT:
+            self.renderer = PlaywrightRenderer()
+        return self.renderer
+
+    @staticmethod
+    def _robots_for_origin(ctx: "_Ctx", scheme: str, host: str) -> RobotsPolicy:
+        """Per-origin robots.txt for the browser's requests. The source's own host reuses the crawl's policy; every
+        extra host is fetched once per job and FAILS CLOSED (unreachable / 401 / 403 / 5xx => deny all)."""
+        if same_site(f"{scheme}://{host}/", ctx.host):
+            return ctx.robots
+        key = f"{scheme}://{host}"
+        if key not in ctx.render_robots:
+            ctx.render_robots[key] = load_robots(ctx.fetcher, scheme, host, [host])
+        return ctx.render_robots[key]
+
+    def _render_failed(self, session: Session, stats: Dict[str, Any], page: WebPage, url: str, code: str,
+                       message: str, http_status: Optional[int] = None) -> None:
+        self._mark(page, PageStatus.FAILED, code, message, http_status=http_status)
+        session.commit()
+        stats["pages_failed"] += 1
+        stats["notes"].append(f"render failed ({code}) for {url}")
+        return None
+
+    def _render_page(self, session: Session, ctx: "_Ctx", stats: Dict[str, Any], page: WebPage, url: str,
+                     res: FetchResult) -> Optional[Tuple[ExtractedPage, FetchResult]]:
+        """Plain HTTP gave (almost) no text and the source asked for rendering. Returns the rendered extraction and
+        a FetchResult carrying the rendered HTML, or None after marking the page. Every failure counts into
+        ``pages_failed`` (=> COMPLETED_WITH_ERRORS) except RENDER_DISABLED, which is a deliberate skip."""
+        if not settings.CRAWL_JS_RENDERING_ENABLED:
+            self._mark(page, PageStatus.SKIPPED, RENDER_DISABLED,
+                       "The page needs JavaScript rendering, but rendering is disabled.")
+            session.commit()
+            stats["pages_skipped"] += 1
+            return None
+        if ctx.rendered_pages >= settings.CRAWL_RENDER_MAX_PAGES_PER_JOB:     # runtime cap, enforced per job
+            return self._render_failed(session, stats, page, url, RENDER_BUDGET_EXCEEDED,
+                                       f"Rendered-page cap reached ({settings.CRAWL_RENDER_MAX_PAGES_PER_JOB} per crawl).",
+                                       res.status_code)
+        renderer = self._get_renderer()
+        if renderer is None:
+            return self._render_failed(session, stats, page, url, RENDERER_UNAVAILABLE,
+                                       "No renderer is configured.", res.status_code)
+        ctx.rendered_pages += 1
+        extra = tuple(sorted({h.strip().lower().rstrip(".") for h in (ctx.opts.render_allowed_hosts or [])
+                              if isinstance(h, str) and h.strip()}))
+        broker = RequestBroker(
+            fetcher=ctx.fetcher, policy=RenderPolicy(primary_host=ctx.host, extra_hosts=extra),
+            robots_for=lambda scheme, host: self._robots_for_origin(ctx, scheme, host),
+            budget=RenderBudget.from_settings(), document=res)
+        try:
+            result = renderer.render(RenderRequest(url=res.final_url, broker=broker, user_agent=ctx.fetcher.user_agent,
+                                                   settle_seconds=settings.CRAWL_RENDER_SETTLE_SECONDS))
+        except RenderError as exc:
+            return self._render_failed(session, stats, page, url, exc.code, exc.message, res.status_code)
+        except Exception as exc:   # a renderer bug fails this page only
+            logger.exception(f"[crawler] renderer error on {url}")
+            return self._render_failed(session, stats, page, url, RENDER_FAILED,
+                                       f"Renderer error ({exc.__class__.__name__}).", res.status_code)
+        stats["pages_rendered"] += 1
+        stats["render_blocked_assets"] += len(result.blocked)
+        final_url = result.final_url if same_site(result.final_url, ctx.host) else res.final_url
+        extracted = extract_page(result.html, final_url, res.headers.get("last-modified"))
+        extracted.method = "playwright"
+        essential = broker.essential_blocked()
+        if extracted.text_length < settings.CRAWL_MIN_CONTENT_CHARS and essential:
+            codes = sorted({b.code for b in essential})
+            return self._render_failed(session, stats, page, url, RENDER_BLOCKED,
+                                       f"Essential resources were blocked ({', '.join(codes)}) and the page stayed empty.",
+                                       res.status_code)
+        rendered = FetchResult(url=res.url, final_url=final_url, status_code=res.status_code, headers=res.headers,
+                               body=result.html, redirects=res.redirects)
+        return extracted, rendered
 
     @staticmethod
     def _refusal(ex: ExtractedPage):
@@ -563,7 +642,8 @@ class CrawlEngine:
                     return {"status": "BLOCKED", "error_code": stop.code}
                 stats: Dict[str, Any] = {k: 0 for k in ("pages_fetched", "pages_new_or_changed", "pages_unchanged",
                                                         "pages_skipped", "pages_blocked", "pages_failed", "urls_excluded",
-                                                        "external_links_skipped")}
+                                                        "external_links_skipped", "pages_rendered",
+                                                        "render_blocked_assets")}
                 stats["notes"] = []
                 scheme = urlsplit(source.source_url).scheme or "https"
                 ctx = _Ctx(source=source, opts=CrawlOptions.from_dict(source.crawl_config or {}), host=source.domain,
@@ -613,6 +693,8 @@ class _Ctx:
     excluded_seen: Set[str] = field(default_factory=set)
     rate_limited: int = 0
     add: Optional[Callable] = None
+    rendered_pages: int = 0                                         # runtime cap: CRAWL_RENDER_MAX_PAGES_PER_JOB
+    render_robots: Dict[str, RobotsPolicy] = field(default_factory=dict)   # per-origin, fail-closed, cached per job
 
 
 @dataclass

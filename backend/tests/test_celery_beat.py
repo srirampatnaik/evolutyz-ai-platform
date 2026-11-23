@@ -138,7 +138,9 @@ def test_beat_shares_the_workers_broker_redis_and_app_configuration(compose):
     assert beat_env["CELERY_BROKER_URL"] == "redis://redis:6379/0"                      # the compose Redis service, not localhost
     assert beat_env["CRAWL_RECOVERY_SWEEP_SECONDS"] == "${CRAWL_RECOVERY_SWEEP_SECONDS:-300}"
     assert compose["celery_beat"]["build"] == compose["celery_worker"]["build"]         # same image => same task registry
-    assert compose["celery_beat"]["networks"] == compose["celery_worker"]["networks"]
+    assert compose["celery_beat"]["networks"] == ["evolutyz-network"]
+    # the worker alone is dual-homed (it brokers the isolated renderer's requests); Beat must never join the render network
+    assert compose["celery_worker"]["networks"] == ["evolutyz-network", "render-net"]
 
 
 def test_beat_waits_for_redis_and_has_least_privilege(compose):
@@ -150,8 +152,8 @@ def test_beat_waits_for_redis_and_has_least_privilege(compose):
 
 
 def test_existing_services_are_unchanged_by_the_beat_addition(compose):
-    # db_provision and migrate are the one-shot role-provisioning and migration jobs added by the role separation (A.1)
-    assert set(compose) == {"postgres", "redis", "db_provision", "migrate", "backend", "celery_worker", "celery_beat", "frontend"}
+    # db_provision and migrate: one-shot role/migration jobs (A.1); renderer: the isolated JavaScript renderer (Phase B)
+    assert set(compose) == {"postgres", "redis", "db_provision", "migrate", "backend", "celery_worker", "celery_beat", "frontend", "renderer"}
     assert compose["celery_worker"]["command"] == "celery -A app.jobs.celery_app.celery_app worker --loglevel=info"
     assert "evolutyz_knowledge_data:/app/var/knowledge" in compose["celery_worker"]["volumes"]
     assert "evolutyz_knowledge_data:/app/var/knowledge" in compose["backend"]["volumes"]

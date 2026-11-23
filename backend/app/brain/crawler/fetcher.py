@@ -93,8 +93,11 @@ class SafeFetcher:
         self._client.close()
 
     # ------------------------------------------------------------------ rate limiting
-    def _throttle(self, host: str) -> None:
-        interval = max(self.host_interval.get(host, 0.0), self.default_interval)
+    def _throttle(self, host: str, interval_override: Optional[float] = None) -> None:
+        if interval_override is not None:        # page sub-resources: a short, fixed gap instead of the crawl delay
+            interval = interval_override
+        else:
+            interval = max(self.host_interval.get(host, 0.0), self.default_interval)
         last = self._last_request.get(host)
         if last is not None:
             wait = last + interval - self._clock()
@@ -128,6 +131,23 @@ class SafeFetcher:
                                body=resp.body, redirects=chain)
         raise FetchError("TOO_MANY_REDIRECTS", f"More than {self.max_redirects} redirects.")
 
+    def fetch_once(self, url: str, *, accept: str = "*/*", allowed_hosts: Optional[Iterable[str]] = None,
+                   headers: Optional[Dict[str, str]] = None, max_bytes: Optional[int] = None,
+                   min_interval: Optional[float] = None) -> FetchResult:
+        """Validate and fetch exactly ONE hop. Redirects are NOT followed: a 3xx response is returned as-is and the
+        caller (the render broker) validates ``Location`` before handing it to the browser. Same SSRF rules, IP
+        pinning, cookie clearing and size cap as ``fetch``; raises FetchError for policy violations, transport
+        failures, 5xx and 429.
+
+        ``min_interval`` overrides the per-host politeness gap (used for page sub-resources)."""
+        allowed = [h for h in (allowed_hosts or [])]
+        parsed = self._validate_hop(url, allowed)
+        addrs = self._resolve(parsed.host, parsed.port)
+        resp = self._request_with_retries(url, parsed, addrs[0], accept, headers or {}, max_bytes or self.max_bytes,
+                                          interval_override=min_interval)
+        return FetchResult(url=url, final_url=url, status_code=resp.status_code, headers=resp.headers, body=resp.body,
+                           redirects=[])
+
     # ------------------------------------------------------------------ internals
     def _validate_hop(self, url: str, allowed_hosts: List[str]):
         try:
@@ -148,10 +168,11 @@ class SafeFetcher:
         except UrlNotAllowed as exc:
             raise FetchError(exc.code, exc.message) from exc
 
-    def _request_with_retries(self, url, parsed, ip, accept, extra_headers, max_bytes) -> "_Raw":
+    def _request_with_retries(self, url, parsed, ip, accept, extra_headers, max_bytes,
+                              interval_override: Optional[float] = None) -> "_Raw":
         attempt = 0
         while True:
-            self._throttle(parsed.host)
+            self._throttle(parsed.host, interval_override)
             try:
                 raw = self._send_once(url, parsed, ip, accept, extra_headers, max_bytes)
             except FetchError as exc:

@@ -129,7 +129,19 @@ class Settings(BaseSettings):
     CRAWL_HEARTBEAT_TIMEOUT_SECONDS: int = 300
     CRAWL_QUEUE_TIMEOUT_SECONDS: int = 1800
     CRAWL_RECOVERY_SWEEP_SECONDS: int = 300           # period of the recover_stale_crawls task run by the celery_beat service (min 30)
-    CRAWL_JS_RENDERING_ENABLED: bool = False          # Playwright hook; off by default and not installed
+    # JavaScript rendering (fallback only; see docs/architecture.md). OFF by default, and a source must ALSO opt in
+    # (crawl_config.render_js, set by a reviewer through the audited endpoint). The browser runs in a separate,
+    # network-isolated container; every browser request is brokered through the worker's SafeFetcher.
+    CRAWL_JS_RENDERING_ENABLED: bool = False
+    CRAWL_RENDERER_WS_ENDPOINT: str = "ws://renderer:3000/render"   # internal-network address of the renderer container
+    CRAWL_RENDER_TIMEOUT_SECONDS: float = 30.0                       # whole-page wall clock
+    CRAWL_RENDER_SETTLE_SECONDS: float = 4.0                         # extra wait for network idle after load (best effort)
+    CRAWL_RENDER_MAX_SUBREQUESTS: int = 60                           # brokered requests per rendered page (incl. the document)
+    CRAWL_RENDER_MAX_BYTES: int = 15 * 1024 * 1024                   # total response bytes per rendered page
+    CRAWL_RENDER_MAX_REDIRECTS: int = 10                             # redirect hops handed to the browser per page
+    CRAWL_RENDER_MAX_PAGES_PER_JOB: int = 50                         # rendered pages per crawl job (hard cap)
+    CRAWL_RENDER_MAX_CONCURRENT: int = 2                             # simultaneous renders across all workers
+    CRAWL_RENDER_SUBREQUEST_DELAY_SECONDS: float = 0.1               # politeness gap for page sub-resources
     # Login-walled / approved-access-only platforms: may be registered as sources but are NEVER fetched.
     CRAWL_RESTRICTED_DOMAINS: List[str] = [
         "linkedin.com", "facebook.com", "instagram.com", "x.com", "twitter.com",
