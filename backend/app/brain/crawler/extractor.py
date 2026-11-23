@@ -25,6 +25,20 @@ _STRIP_TAGS = ["script", "style", "noscript", "template", "iframe", "object", "e
                "button", "select", "input", "textarea", "dialog"]
 _BOILERPLATE_TAGS = ["nav", "header", "footer", "aside", "menu"]
 _HIDDEN_STYLE = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?:px|pt|em|rem)?\s*(?:;|$)|opacity\s*:\s*0(?:\.0+)?\s*(?:;|$)", re.I)
+_REVEAL_ANIMATION = re.compile(r"transform\s*:|transition\s*:", re.I)
+
+
+def _hidden_by_style(style: str) -> bool:
+    """display:none / visibility:hidden / font-size:0 / opacity:0 hide text from people, so it is dropped (hidden-text
+    injection defence). EXCEPT opacity:0 together with a transform/transition: that is a scroll-reveal animation's
+    starting state (framer-motion style) and the text is real, visible-after-scroll content."""
+    for m in _HIDDEN_STYLE.finditer(style or ""):
+        if m.group(0).lower().lstrip().startswith("opacity") and _REVEAL_ANIMATION.search(style):
+            continue
+        return True
+    return False
+
+
 _CHALLENGE_MARKERS = ("g-recaptcha", "h-captcha", "cf-challenge", "cf-browser-verification", "captcha-container",
                       "just a moment...", "attention required! | cloudflare", "verify you are human", "are you a robot")
 _BOILERPLATE_ROLES = {"navigation", "banner", "contentinfo", "complementary", "search"}
@@ -132,7 +146,7 @@ def _remove_hidden_and_boilerplate(soup) -> None:
         attrs = el.attrs or {}
         style = attrs.get("style", "") or ""
         if ("hidden" in attrs or str(attrs.get("aria-hidden", "")).lower() == "true"
-                or _HIDDEN_STYLE.search(style)
+                or _hidden_by_style(style)
                 or str(attrs.get("type", "")).lower() == "hidden"):
             el.decompose()
 
@@ -145,15 +159,25 @@ def _remove_boilerplate(soup) -> None:
             el.decompose()
 
 
+_DEDUPE_MIN_CHARS = 25
+_LOW_RECALL_MIN_VISIBLE = 1500     # only judge recall on pages with a meaningful amount of visible text
+_LOW_RECALL_RATIO = 0.35           # extracted text below this share of the visible text means the extractor kept only a fragment
+
+
 def _fallback_markdown(soup) -> str:
     """Minimal structural conversion used only when Trafilatura finds nothing."""
     _remove_boilerplate(soup)
     root = soup.find("main") or soup.find("article") or soup.find(attrs={"role": "main"}) or soup.body or soup
     lines: List[str] = []
+    seen: set = set()
     for el in root.find_all(["h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "blockquote", "pre"]):
         text = " ".join(el.get_text(" ", strip=True).split())
         if not text:
             continue
+        if len(text) >= _DEDUPE_MIN_CHARS:       # carousels / responsive duplicates repeat the same block; keep the first
+            if text in seen:
+                continue
+            seen.add(text)
         if el.name[0] == "h" and len(el.name) == 2:
             lines.append(f"{'#' * int(el.name[1])} {text}")
         elif el.name == "li":
@@ -163,7 +187,9 @@ def _fallback_markdown(soup) -> str:
     return "\n\n".join(lines)
 
 
-def extract_page(html: bytes, url: str, http_last_modified: Optional[str] = None) -> ExtractedPage:
+def extract_page(html: bytes, url: str, http_last_modified: Optional[str] = None, prefer_h1: bool = False) -> ExtractedPage:
+    """``prefer_h1``: single-page apps keep one static <title>/og:title on every route, so for JavaScript-rendered pages
+    the visible <h1> is the better title."""
     text_html = html.decode("utf-8", "replace") if isinstance(html, (bytes, bytearray)) else html
     soup = BeautifulSoup(text_html, "lxml")
     page = ExtractedPage()
@@ -174,6 +200,11 @@ def extract_page(html: bytes, url: str, http_last_modified: Optional[str] = None
     page.title = (_meta(soup, "og:title", "twitter:title")
                   or (title_tag.get_text(strip=True) if title_tag else None)
                   or (soup.find("h1").get_text(" ", strip=True) if soup.find("h1") else None))
+    if prefer_h1:
+        h1 = soup.find("h1")
+        h1_text = " ".join(h1.get_text(" ", strip=True).split()) if h1 else ""
+        if 5 <= len(h1_text) <= 200:
+            page.title = h1_text
     page.description = _meta(soup, "description", "og:description", "twitter:description")
     page.author = (_meta(soup, "author", "article:author", "byline")
                    or _author_from_jsonld(ld)
@@ -249,7 +280,20 @@ def extract_page(html: bytes, url: str, http_last_modified: Optional[str] = None
                                  include_comments=False, favor_recall=False) or ""
     except Exception:
         md = ""
-    if len(md.strip()) < settings.CRAWL_MIN_CONTENT_CHARS:
+    visible_chars = len(" ".join(soup.get_text(" ", strip=True).split()))
+    low_recall = visible_chars >= _LOW_RECALL_MIN_VISIBLE and len(md.strip()) < _LOW_RECALL_RATIO * visible_chars
+    if low_recall:      # precision mode kept a fragment (tabbed / div-only layouts): try recall mode, then the structural walker
+        try:
+            import trafilatura
+
+            recall = trafilatura.extract(cleaned_html, url=url, output_format="markdown", include_formatting=True,
+                                         include_links=False, include_images=False, include_tables=True,
+                                         include_comments=False, favor_recall=True) or ""
+            if len(recall.strip()) > len(md.strip()):
+                md = recall
+        except Exception:
+            pass
+    if len(md.strip()) < settings.CRAWL_MIN_CONTENT_CHARS or (low_recall and len(md.strip()) < _LOW_RECALL_RATIO * visible_chars):
         fallback = _fallback_markdown(BeautifulSoup(cleaned_html, "lxml"))
         if len(fallback.strip()) > len(md.strip()):
             md, page.method = fallback, "fallback"

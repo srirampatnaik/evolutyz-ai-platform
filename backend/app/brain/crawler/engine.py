@@ -520,7 +520,7 @@ class CrawlEngine:
         stats["pages_rendered"] += 1
         stats["render_blocked_assets"] += len(result.blocked)
         final_url = result.final_url if same_site(result.final_url, ctx.host) else res.final_url
-        extracted = extract_page(result.html, final_url, res.headers.get("last-modified"))
+        extracted = extract_page(result.html, final_url, res.headers.get("last-modified"), prefer_h1=True)
         extracted.method = "playwright"
         essential = broker.essential_blocked()
         if extracted.text_length < settings.CRAWL_MIN_CONTENT_CHARS and essential:
