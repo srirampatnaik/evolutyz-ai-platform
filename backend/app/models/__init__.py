@@ -19,3 +19,4 @@ from app.models.crawl import (  # noqa: F401
     WebPage,
     WebPageRevision,
 )
+from app.models.blog import BlogDraft, DraftStatus  # noqa: F401

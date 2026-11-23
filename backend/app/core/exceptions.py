@@ -95,3 +95,19 @@ class CrawlNotPermittedError(EvolutyzBaseException):
     """The source may not be crawled (unapproved, approved-access-only, or restricted domain)."""
     status_code = status.HTTP_403_FORBIDDEN
     code = "CRAWL_NOT_PERMITTED"
+
+
+class InsufficientEvidenceError(DomainValidationError):
+    """No governed, externally usable evidence matched the request. Agents must stop; they never write from memory."""
+    code = "INSUFFICIENT_EVIDENCE"
+
+
+class LLMUnavailableError(EvolutyzBaseException):
+    """The language model is not configured or did not return a usable answer."""
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    code = "LLM_UNAVAILABLE"
+
+
+class DraftRejectedError(DomainValidationError):
+    """The generated draft violated a brand rule that blocks saving (banned phrase, prohibited claim, no grounding)."""
+    code = "DRAFT_VIOLATES_BRAND_RULES"

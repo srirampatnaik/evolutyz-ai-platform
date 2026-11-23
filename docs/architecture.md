@@ -278,3 +278,20 @@ Agents are thin LangGraph workflows:
 3. **Backend-to-Broker:** Celery using Redis for reliable message delivery and state tracking.
 4. **Zero-Trust Tool Execution:** Agents do not interact directly with external APIs; all calls pass through the Harness Tool Gateway with rate limiting, timeouts, and circuit breakers.
 
+
+## Blog Writing Agent (MVP scaffolding)
+
+`app/agents/blog_writer.py` is a thin, deterministic pipeline: `brand.get_rules(scope)` → governed evidence
+(`EvidenceQuery.external_marketing`, PostgreSQL full-text search, `search_terms` is additive and can never widen
+governance) → outline → article (two model calls through `app/llm/client.py`, OpenRouter in production, a fake in
+tests) → deterministic validation (blocking banned phrases / prohibited claims, at least one claim grounded in the
+retrieved evidence, no script HTML) → saved as a `DRAFT` in `blog_drafts` for human review.
+
+Fail-closed: no approved constitution → `NO_APPROVED_CONSTITUTION`; no governed external evidence →
+`INSUFFICIENT_EVIDENCE` (the model is not called); blocking violation → `DRAFT_VIOLATES_BRAND_RULES` (nothing saved);
+no API key → `LLM_UNAVAILABLE`. Evidence is passed to the model as untrusted data. Drafts are `DRAFT`/`APPROVED`/
+`REJECTED` only (CHECK constraint); there is no publish state or endpoint. The reviewer must differ from the requester
+(API and CHECK constraint) and must leave a comment. API: `POST/GET /api/v1/blog/drafts`, `POST .../{id}/review`
+(roles `content_editor`, `content_reviewer`). Image suggestions (prompts) are stored; image generation is a later step.
+Migration `0011_blog_drafts` (table + GIN full-text index + `SELECT, INSERT, UPDATE` grant) must be applied through the
+normal migrator/owner flow with approval.

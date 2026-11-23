@@ -19,6 +19,8 @@ class Role(str, Enum):
     BRAND_REVIEWER = "brand_reviewer"  # approve / reject constitutions
     KNOWLEDGE_EDITOR = "knowledge_editor"      # create sources, upload documents, retry jobs
     KNOWLEDGE_REVIEWER = "knowledge_reviewer"  # approve / reject sources; sees RESTRICTED content
+    CONTENT_EDITOR = "content_editor"      # request blog drafts, read drafts
+    CONTENT_REVIEWER = "content_reviewer"  # approve / reject drafts (never the draft's requester)
 
 
 @dataclass(frozen=True)

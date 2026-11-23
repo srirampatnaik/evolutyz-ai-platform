@@ -434,7 +434,7 @@ def test_migration_0010_downgrade_returns_the_runtime_role_to_select_and_insert(
         command.downgrade(alembic_cfg(), "0009_knowledge_source_audit")
         with db_roles.connection(ids.app_url(name)) as conn:
             for table in P.TABLE_PRIVILEGES:
-                if table != "alembic_version":
+                if table not in ("alembic_version", "blog_drafts"):                # blog_drafts is created by 0011, gone after this downgrade
                     assert one(conn, "SELECT has_table_privilege(%s, %s, 'UPDATE')", APP, table) is False
                     assert one(conn, "SELECT has_table_privilege(%s, %s, 'DELETE')", APP, table) is False
         command.upgrade(alembic_cfg(), "head")

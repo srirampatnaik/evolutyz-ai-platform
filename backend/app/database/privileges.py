@@ -39,6 +39,7 @@ TABLE_PRIVILEGES: Dict[str, FrozenSet[str]] = {
     "brand_constitution_events": _RW,
     "knowledge_source_events": _RW,
     # Ordinary state. UPDATE is needed for status changes and for SELECT ... FOR UPDATE row locks.
+    "blog_drafts": _RWU,                                               # review decision = UPDATE; never DELETE
     "brand_constitutions": _RWU,
     "claim_conflicts": _RWU,
     "crawl_jobs": _RWU,

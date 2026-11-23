@@ -150,7 +150,8 @@ class Settings(BaseSettings):
     # LLM & OpenRouter
     OPENROUTER_API_KEY: Optional[str] = None
     OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
-    DEFAULT_LLM_MODEL: str = "anthropic/claude-3.5-sonnet"
+    DEFAULT_LLM_MODEL: str = "anthropic/claude-sonnet-5.5"   # verified present in the OpenRouter catalog (the old 3.5 id is not)
+    IMAGE_GENERATION_MODEL: Optional[str] = None   # an image-capable OpenRouter model; unset => image generation unavailable
 
     # Embeddings
     EMBEDDING_PROVIDER: str = "openai"

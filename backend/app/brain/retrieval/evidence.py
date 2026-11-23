@@ -12,12 +12,13 @@ Audiences
   explicitly retrieve historical (superseded) versions, and honours the caller's access-classification visibility.
 """
 import enum
+import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Dict, FrozenSet, List, Optional, Set
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import Principal, Role
@@ -56,6 +57,9 @@ class EvidenceQuery:
     superseded: SupersededMode = SupersededMode.EXCLUDE
     limit: int = 50
     offset: int = 0
+    # Optional PostgreSQL full-text ranking. ADDITIVE: it only narrows/orders what the governance predicates already
+    # allow, so it can never widen what an audience may see. Terms are OR-ed (any keyword matches; ts_rank orders).
+    search_terms: Optional[List[str]] = None
 
     @classmethod
     def external_marketing(cls, scope: str, **filters: Any) -> "EvidenceQuery":
@@ -151,6 +155,14 @@ def build_evidence_statement(q: EvidenceQuery, principal: Optional[Principal] = 
         stmt = stmt.where(Document.industry == q.industry)
     if q.document_ids:
         stmt = stmt.where(Document.id.in_(list(q.document_ids)))
+    if q.search_terms:
+        terms = [t for t in (re.sub(r"[^\w\-]", "", t).strip("-") for t in q.search_terms) if t and t.lower() != "or"][:40]
+        if terms:
+            tsq = func.websearch_to_tsquery("english", " or ".join(terms))
+            tsv = func.to_tsvector("english", DocumentChunk.content)        # matches the GIN index in migration 0011
+            return (stmt.where(tsv.op("@@")(tsq))
+                    .order_by(func.ts_rank_cd(tsv, tsq).desc(), Document.id, DocumentChunk.chunk_index)
+                    .limit(q.limit).offset(q.offset))
     return stmt.order_by(Document.document_date.desc().nulls_last(), Document.created_at, Document.id,
                          DocumentChunk.chunk_index).limit(q.limit).offset(q.offset)
 

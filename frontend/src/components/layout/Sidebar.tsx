@@ -11,6 +11,7 @@ import {
   BarChart3,
   Cpu,
   Layers,
+  FileText,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -26,6 +27,7 @@ const navigationItems: NavItem[] = [
   { name: "Brain Dashboard", href: "/brain", icon: Brain },
   { name: "Knowledge Sources", href: "/knowledge", icon: Database },
   { name: "Marketing Studio", href: "/marketing-studio", icon: PenTool, badge: "Initial Agent" },
+  { name: "Blog Writer", href: "/blog", icon: FileText, badge: "Demo" },
   { name: "Review Queue", href: "/review-queue", icon: CheckSquare },
   { name: "Analytics", href: "/analytics", icon: BarChart3 },
 ];
@@ -64,7 +66,7 @@ export function Sidebar() {
         </div>
         {navigationItems.map((item) => {
           const Icon = item.icon;
-          const isActive = pathname === item.href;
+          const isActive = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href + "/"));
           return (
             <Link
               key={item.name}
