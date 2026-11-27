@@ -133,7 +133,7 @@ async def generate_image(draft_id: uuid.UUID, index: int, body: ImageGenerateReq
     except StorageError as exc:
         raise ConflictError("The image could not be stored.", {"error": str(exc)})
     item = dict(suggestions[index])
-    item["asset"] = {"key": key, "content_type": ctype, "model": images.model, "prompt_used": prompt,
+    item["asset"] = {"key": key, "content_type": ctype, "model": images.model, "provider": getattr(images, "provider", None), "prompt_used": prompt,
                      "generated_at": datetime.now(timezone.utc).isoformat(), "generated_by": user.user_id, "bytes": len(data)}
     suggestions[index] = item
     draft.image_suggestions = suggestions

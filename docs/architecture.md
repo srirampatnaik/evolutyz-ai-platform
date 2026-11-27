@@ -295,3 +295,13 @@ no API key → `LLM_UNAVAILABLE`. Evidence is passed to the model as untrusted d
 (roles `content_editor`, `content_reviewer`). Image suggestions (prompts) are stored; image generation is a later step.
 Migration `0011_blog_drafts` (table + GIN full-text index + `SELECT, INSERT, UPDATE` grant) must be applied through the
 normal migrator/owner flow with approval.
+
+### AI providers
+Text and image providers are selected explicitly (`LLM_PROVIDER`: `anthropic` | `openrouter`; `IMAGE_PROVIDER`: `openai` | `openrouter`), with
+model names as configuration. Anthropic uses the official SDK with structured JSON output (`output_config.format`); OpenAI images use the
+Images API (`gpt-image-*`, base64 reply). A missing key is a clear error; there is never an automatic fallback to another provider. Errors are
+typed (`LLM_AUTH_FAILED`, `LLM_RATE_LIMITED`, `LLM_TIMEOUT`, `LLM_PROVIDER_ERROR`, `LLM_BAD_RESPONSE`, `LLM_REFUSED`, `IMAGE_*`), provider text is
+scrubbed, and keys are never logged or returned. `GET /api/v1/blog/readiness` reports provider and model names, whether they are configured,
+the approved-constitution state and the count of approved evidence (never a key). Identical requests inside 90 seconds, or already in flight,
+are refused (`DUPLICATE_REQUEST`, `GENERATION_IN_PROGRESS`) instead of being generated twice.
+

@@ -32,7 +32,8 @@ class FakeLLM:
         self.calls: List[Dict[str, str]] = []
         self.outputs = list(outputs) if outputs is not None else [outline or default_outline(), article or default_article()]
 
-    async def complete_json(self, system: str, user: str, *, max_tokens: int = 4000):
+    async def complete_json(self, system: str, user: str, *, max_tokens=None, schema=None):
+        self.schemas = getattr(self, 'schemas', []) + [schema]
         self.calls.append({"system": system, "user": user})
         out = self.outputs.pop(0)
         if isinstance(out, Exception):
@@ -219,8 +220,8 @@ async def test_malformed_model_output_gets_one_repair_attempt_then_fails_clearly
     llm = use_llm(FakeLLM(outputs=[default_outline(), {"title": "no sections"}, default_article()]))
     assert (await draft(async_client)).status_code == 201 and len(llm.calls) == 3
     llm = use_llm(FakeLLM(outputs=[default_outline(), {"nope": 1}, {"nope": 2}]))
-    r = await draft(async_client)
-    assert r.status_code == 503 and r.json()["code"] == "LLM_UNAVAILABLE"
+    r = await draft(async_client, brief="A different brief so this is not treated as an accidental duplicate.")
+    assert r.status_code == 502 and r.json()["code"] == "LLM_BAD_RESPONSE"
 
 
 async def test_without_an_api_key_the_agent_reports_the_model_is_unavailable(async_client: AsyncClient, monkeypatch):
@@ -228,7 +229,7 @@ async def test_without_an_api_key_the_agent_reports_the_model_is_unavailable(asy
     good_doc()
     monkeypatch.setattr(settings, "OPENROUTER_API_KEY", None)
     r = await draft(async_client)
-    assert r.status_code == 503 and r.json()["code"] == "LLM_UNAVAILABLE" and "OPENROUTER_API_KEY" in r.json()["error"]
+    assert r.status_code == 503 and r.json()["code"] == "LLM_NOT_CONFIGURED" and "OPENROUTER_API_KEY" in r.json()["error"]
 
 
 def test_json_parsing_tolerates_fences_but_nothing_else():

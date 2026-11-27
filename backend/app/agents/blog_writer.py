@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.brain.constitution.service import ConstitutionService
 from app.brain.retrieval import EvidenceChunk, EvidenceQuery, retrieve_evidence
 from app.core.auth import Principal
-from app.core.exceptions import DraftRejectedError, InsufficientEvidenceError, LLMUnavailableError
+from app.core.exceptions import DraftRejectedError, InsufficientEvidenceError, LLMBadResponseError
 from app.llm.client import LLMClient
 from app.models.blog import BlogDraft, DraftStatus
 from app.schemas.blog import BlogDraftCreate
@@ -183,7 +183,8 @@ class BlogWriterAgent:
             scope_key=scope.key, topic=data.topic, audience=data.audience, brief=data.brief, status=DraftStatus.DRAFT.value,
             outline=[s.model_dump() for s in outline.sections],
             constitution_id=constitution.constitution_id, constitution_version=constitution.version,
-            generation_meta={"model": self.llm.model, "prompt_version": PROMPT_VERSION, "search_terms": terms,
+            generation_meta={"model": self.llm.model, "provider": getattr(self.llm, "provider", None), "prompt_version": PROMPT_VERSION,
+                             "usage": self._usage(), "search_terms": terms,
                              "evidence_chunk_ids": [str(i.chunk.chunk_id) for i in labelled], "audience_policy": "EXTERNAL_MARKETING",
                              "history": []},
             created_by=principal.user_id, **fields)
@@ -206,7 +207,8 @@ class BlogWriterAgent:
         history.append({"at": datetime.now(timezone.utc).isoformat(), "by": principal.user_id, "feedback": feedback,
                         "previous_title": draft.title, "previous_body_markdown": draft.body_markdown,
                         "previous_warnings": draft.warnings})
-        meta.update({"model": self.llm.model, "search_terms": terms, "history": history[-10:],
+        meta.update({"model": self.llm.model, "provider": getattr(self.llm, "provider", None), "search_terms": terms, "history": history[-10:],
+                     "usage": self._merge_usage(meta.get("usage")),
                      "evidence_chunk_ids": [str(i.chunk.chunk_id) for i in labelled]})
         for key, value in fields.items():
             setattr(draft, key, value)
@@ -237,6 +239,14 @@ class BlogWriterAgent:
         return draft
 
     # -------------------------------------------------------------- helpers
+    def _usage(self) -> Dict[str, int]:
+        usage = getattr(self.llm, "usage", None)
+        return usage.to_dict() if usage is not None and hasattr(usage, "to_dict") else {}
+
+    def _merge_usage(self, previous: Optional[Dict[str, int]]) -> Dict[str, int]:
+        now, before = self._usage(), previous or {}
+        return {k: int(before.get(k, 0)) + int(now.get(k, 0)) for k in ("calls", "input_tokens", "output_tokens")}
+
     async def _prepare(self, scope_key: str, topic: str, audience: str, brief: str, extra: str = ""):
         constitution = await ConstitutionService(self.session).get_rules(scope_key)   # raises NoApprovedConstitutionError
         terms = extract_search_terms(topic, audience, brief, extra)
@@ -273,12 +283,12 @@ class BlogWriterAgent:
     async def _call(self, model: type, system: str, user: str):
         last: Optional[Exception] = None
         for _ in range(2):                                          # one repair attempt for malformed output
-            raw = await self.llm.complete_json(system, user)
+            raw = await self.llm.complete_json(system, user, schema=model.model_json_schema())
             try:
                 return model.model_validate(raw)
             except ValidationError as exc:
                 last = exc
-        raise LLMUnavailableError("The model returned output that did not match the required structure.",
+        raise LLMBadResponseError("The model returned output that did not match the required structure.",
                                   {"step": model.__name__, "problem": str(last)[:200]})
 
     @staticmethod

@@ -178,7 +178,8 @@ async def test_image_generation_failure_modes(async_client: AsyncClient, use_llm
     assert r.status_code == 503 and r.json()["code"] == "IMAGE_GENERATION_UNAVAILABLE"            # not configured: nothing faked
     assert (await async_client.get(f"{url}/0", headers=JUDGE)).status_code == 404                   # nothing generated yet
     use_images(FakeImages(b"<svg onload=alert(1)></svg>"))
-    assert (await async_client.post(f"{url}/0/generate", json={}, headers=WRITER)).status_code == 503   # not a raster image
+    r = await async_client.post(f"{url}/0/generate", json={}, headers=WRITER)                           # not a raster image
+    assert r.status_code == 502 and r.json()["code"] == "IMAGE_BAD_RESPONSE"
     use_images(FakeImages())
     assert (await async_client.post(f"{url}/9/generate", json={}, headers=WRITER)).status_code == 404
     assert (await async_client.post(f"{url}/0/generate", json={}, headers=JUDGE)).status_code == 403

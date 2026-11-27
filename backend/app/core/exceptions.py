@@ -108,6 +108,54 @@ class LLMUnavailableError(EvolutyzBaseException):
     code = "LLM_UNAVAILABLE"
 
 
+class LLMNotConfiguredError(LLMUnavailableError):
+    """The selected text provider has no API key / is not configured. Nothing is sent anywhere."""
+    code = "LLM_NOT_CONFIGURED"
+
+
+class LLMAuthError(LLMUnavailableError):
+    """The provider rejected the API key or the account may not use the model."""
+    status_code = status.HTTP_502_BAD_GATEWAY
+    code = "LLM_AUTH_FAILED"
+
+
+class LLMRateLimitedError(LLMUnavailableError):
+    status_code = status.HTTP_429_TOO_MANY_REQUESTS
+    code = "LLM_RATE_LIMITED"
+
+
+class LLMTimeoutError(LLMUnavailableError):
+    status_code = status.HTTP_504_GATEWAY_TIMEOUT
+    code = "LLM_TIMEOUT"
+
+
+class LLMProviderError(LLMUnavailableError):
+    """The provider failed (5xx, overloaded) or rejected the request (unknown model, invalid request)."""
+    status_code = status.HTTP_502_BAD_GATEWAY
+    code = "LLM_PROVIDER_ERROR"
+
+
+class LLMBadResponseError(LLMUnavailableError):
+    """The provider answered, but not with usable, valid, complete JSON of the required shape."""
+    status_code = status.HTTP_502_BAD_GATEWAY
+    code = "LLM_BAD_RESPONSE"
+
+
+class LLMRefusedError(LLMUnavailableError):
+    """The model declined the request (safety refusal). Nothing is retried on another model."""
+    status_code = status.HTTP_422_UNPROCESSABLE_ENTITY
+    code = "LLM_REFUSED"
+
+
 class DraftRejectedError(DomainValidationError):
     """The generated draft violated a brand rule that blocks saving (banned phrase, prohibited claim, no grounding)."""
     code = "DRAFT_VIOLATES_BRAND_RULES"
+
+
+class DuplicateGenerationError(ConflictError):
+    """The same person just asked for the same draft (double click, page reload, retry). Nothing new is generated."""
+    code = "DUPLICATE_REQUEST"
+
+
+class GenerationInProgressError(ConflictError):
+    code = "GENERATION_IN_PROGRESS"

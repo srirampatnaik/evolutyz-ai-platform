@@ -154,6 +154,28 @@ class Settings(BaseSettings):
     IMAGE_ASPECT_RATIO: str = "16:9"              # sent to the image API; empty = omit (for models without aspect_ratio)
     IMAGE_GENERATION_MODEL: Optional[str] = None   # an image-capable OpenRouter model; unset => image generation unavailable
 
+    # Provider selection for the Blog Writing Agent. Explicit and never silently changed: if the selected provider is not
+    # configured the request fails with a clear error; nothing falls back to another (paid) provider.
+    LLM_PROVIDER: str = "openrouter"               # openrouter | anthropic
+    IMAGE_PROVIDER: str = "openrouter"             # openrouter | openai
+    LLM_TIMEOUT_SECONDS: float = 180.0
+    IMAGE_TIMEOUT_SECONDS: float = 180.0
+    LLM_MAX_RETRIES: int = 2                       # SDK-level retries for 429 / 5xx / connection errors (anthropic, openai)
+
+    # Direct Anthropic (text). Model ids are configuration, not code.
+    ANTHROPIC_API_KEY: Optional[str] = None
+    ANTHROPIC_BASE_URL: Optional[str] = None       # default: the official API
+    ANTHROPIC_MODEL: str = "claude-sonnet-5-5"
+    ANTHROPIC_EFFORT: str = "medium"               # low|medium|high|xhigh|max; empty = omit (for models without effort)
+    ANTHROPIC_MAX_TOKENS: int = 8000
+
+    # Direct OpenAI (images)
+    OPENAI_API_KEY: Optional[str] = None
+    OPENAI_BASE_URL: Optional[str] = None
+    OPENAI_IMAGE_MODEL: str = "gpt-image-2.5-flare"
+    OPENAI_IMAGE_SIZE: str = "1536x864"            # WIDTHxHEIGHT (multiples of 16) or 1024x1024 / 1536x1024 / 1024x1536
+    OPENAI_IMAGE_QUALITY: str = "medium"           # low|medium|high (xhigh|max on the 2.5 models); auto
+
     # Embeddings
     EMBEDDING_PROVIDER: str = "openai"
     EMBEDDING_MODEL: str = "text-embedding-3-small"

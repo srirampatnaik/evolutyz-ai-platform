@@ -108,6 +108,23 @@ services:
       - OPENROUTER_BASE_URL=${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
       - DEFAULT_LLM_MODEL=${DEFAULT_LLM_MODEL:-anthropic/claude-sonnet-5.5}
       - IMAGE_GENERATION_MODEL=${IMAGE_GENERATION_MODEL:-}
+      # AI provider selection (explicit; no silent fallback) and direct-provider settings. Values come from .env; keys are only
+      # passed through to this container (the frontend never receives them).
+      - LLM_PROVIDER=${LLM_PROVIDER:-openrouter}
+      - IMAGE_PROVIDER=${IMAGE_PROVIDER:-openrouter}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - ANTHROPIC_BASE_URL=${ANTHROPIC_BASE_URL:-}
+      - ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-claude-sonnet-5-5}
+      - ANTHROPIC_EFFORT=${ANTHROPIC_EFFORT:-medium}
+      - ANTHROPIC_MAX_TOKENS=${ANTHROPIC_MAX_TOKENS:-8000}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-}
+      - OPENAI_IMAGE_MODEL=${OPENAI_IMAGE_MODEL:-gpt-image-2.5-flare}
+      - OPENAI_IMAGE_SIZE=${OPENAI_IMAGE_SIZE:-1536x864}
+      - OPENAI_IMAGE_QUALITY=${OPENAI_IMAGE_QUALITY:-medium}
+      - LLM_TIMEOUT_SECONDS=${LLM_TIMEOUT_SECONDS:-180}
+      - IMAGE_TIMEOUT_SECONDS=${IMAGE_TIMEOUT_SECONDS:-180}
+      - LLM_MAX_RETRIES=${LLM_MAX_RETRIES:-2}
       - EMBEDDING_PROVIDER=${EMBEDDING_PROVIDER:-openai}
       - EMBEDDING_MODEL=${EMBEDDING_MODEL:-text-embedding-3-small}
       - EMBEDDING_API_KEY=${EMBEDDING_API_KEY}
