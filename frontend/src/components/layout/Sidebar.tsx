@@ -36,7 +36,7 @@ export function Sidebar() {
   const pathname = usePathname();
 
   return (
-    <aside className="w-64 border-r border-slate-200 bg-white flex flex-col h-screen select-none sticky top-0">
+    <aside className="hidden md:flex w-64 shrink-0 border-r border-slate-200 bg-white flex-col h-screen select-none sticky top-0">
       {/* Brand Header */}
       <div className="h-16 flex items-center px-6 border-b border-slate-200 gap-3">
         <div className="w-9 h-9 rounded-lg bg-indigo-600 flex items-center justify-center text-white shadow-sm shadow-indigo-200">

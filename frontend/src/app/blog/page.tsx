@@ -5,10 +5,12 @@ import Link from "next/link";
 import { FilePlus2, RefreshCw } from "lucide-react";
 import { DraftStatus, DraftSummary, blogApi } from "@/lib/blogApi";
 import { IdentityBar, useIdentity } from "@/components/blog/IdentityBar";
+import { ReadinessBanner, useReadiness } from "@/components/blog/ReadinessBanner";
 import { ErrorBox, Spinner, StatusBadge, btnPrimary, btnSecondary, input } from "@/components/blog/ui";
 
 export default function BlogDraftsPage() {
   const identity = useIdentity();
+  const { readiness, error: readinessError } = useReadiness();
   const [drafts, setDrafts] = useState<DraftSummary[] | null>(null);
   const [filter, setFilter] = useState<DraftStatus | "">("");
   const [error, setError] = useState<unknown>(null);
@@ -23,7 +25,8 @@ export default function BlogDraftsPage() {
   return (
     <div className="max-w-5xl mx-auto space-y-5">
       <IdentityBar />
-      <div className="flex items-center justify-between">
+      <ReadinessBanner readiness={readiness} error={readinessError} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Blog drafts</h1>
           <p className="text-sm text-slate-600">Drafts are written from approved company evidence and always wait for human review. Nothing is published automatically.</p>
@@ -42,8 +45,8 @@ export default function BlogDraftsPage() {
           No drafts yet. <Link href="/blog/new" className="font-semibold text-indigo-600 hover:underline">Create the first one.</Link>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-          <table className="w-full text-sm">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+          <table className="w-full min-w-[640px] text-sm">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
               <tr><th className="px-4 py-3">Title</th><th className="px-4 py-3">Topic</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Requested by</th><th className="px-4 py-3">Created</th></tr>
             </thead>

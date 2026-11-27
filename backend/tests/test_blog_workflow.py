@@ -11,7 +11,7 @@ from app.llm.images import get_image_client
 from app.main import app
 from tests.governance_helpers import make_doc
 from tests.test_blog_agent import (
-    BLOG, FACT, JUDGE, OK, WRITER, FakeLLM, approved_constitution, default_article, default_outline, draft, good_doc, use_llm,  # noqa: F401
+    BLOG, FACT, JUDGE, OK, REQUEST, WRITER, WRITER2, FakeLLM, approved_constitution, default_article, default_outline, draft, good_doc, use_llm,  # noqa: F401
 )
 
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
@@ -237,3 +237,72 @@ async def test_openrouter_image_client_never_leaks_the_key_in_errors(monkeypatch
     with pytest.raises(ImageGenerationUnavailableError) as exc:
         await OpenRouterImageClient("sk-secret-value", "https://example.invalid/api/v1", "m").generate("a prompt here")
     assert "sk-secret-value" not in str(exc.value.to_dict())
+
+
+# ------------------------------------------------------------------ readiness (what the UI shows before anyone waits for a draft)
+async def test_readiness_explains_exactly_what_is_missing_and_never_exposes_a_key(async_client: AsyncClient, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "anthropic")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", None)
+    monkeypatch.setattr(settings, "IMAGE_PROVIDER", "openai")
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", None)
+    r = await async_client.get(f"{BLOG}/readiness", headers=WRITER)
+    assert r.status_code == 200
+    d = r.json()
+    assert d["can_generate"] is False and d["can_generate_images"] is False
+    assert {b["code"] for b in d["blockers"]} == {"NO_APPROVED_CONSTITUTION", "NO_APPROVED_KNOWLEDGE", "LLM_NOT_CONFIGURED"}
+    assert d["text_model"] == {"provider": "anthropic", "model": "claude-sonnet-5-5", "configured": False}
+    assert d["image_model"]["provider"] == "openai" and d["evidence"] == {"approved_documents": 0, "approved_chunks": 0}
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "sk-ant-secret-value-123456")
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "sk-proj-secret-value-123456")
+    await approved_constitution(async_client)
+    make_doc(texts=[FACT, "More company text."], permission=OK)
+    make_doc(texts=["Not cleared text."], permission="UNDETERMINED")
+    r2 = await async_client.get(f"{BLOG}/readiness", headers=JUDGE)
+    d2 = r2.json()
+    assert d2["can_generate"] is True and d2["blockers"] == [] and d2["can_generate_images"] is True
+    assert d2["constitution"]["approved"] is True and d2["evidence"] == {"approved_documents": 1, "approved_chunks": 2}    # uncleared documents do not count
+    assert "secret" not in r.text and "secret" not in r2.text and "sk-" not in r2.text
+
+
+async def test_readiness_requires_a_content_role(async_client: AsyncClient):
+    assert (await async_client.get(f"{BLOG}/readiness")).status_code == 401
+    assert (await async_client.get(f"{BLOG}/readiness", headers={"X-Dev-User-Id": "x", "X-Dev-Roles": "knowledge_editor"})).status_code == 403
+
+
+# ------------------------------------------------------------------ accidental duplicate generation
+async def test_an_immediate_identical_request_is_refused_not_generated_twice(async_client: AsyncClient, use_llm):
+    await approved_constitution(async_client)
+    good_doc()
+    llm = use_llm(FakeLLM(outputs=[default_outline(), default_article()] * 4))
+    first = await draft(async_client)
+    assert first.status_code == 201 and len(llm.calls) == 2
+    again = await draft(async_client)
+    assert again.status_code == 409 and again.json()["code"] == "DUPLICATE_REQUEST"
+    assert again.json()["details"]["existing_draft_id"] == first.json()["id"] and len(llm.calls) == 2      # no second spend
+    changed = await draft(async_client, brief=REQUEST["brief"] + " Add a section on dashboards.")
+    assert changed.status_code in (201, 422)                                                                  # a different request is not a duplicate
+    assert changed.json().get("code") != "DUPLICATE_REQUEST"
+    other_user = await draft(async_client, headers=WRITER2)
+    assert other_user.json().get("code") != "DUPLICATE_REQUEST"                                              # per person
+
+
+async def test_two_simultaneous_identical_requests_generate_once(async_client: AsyncClient, use_llm):
+    import asyncio
+
+    await approved_constitution(async_client)
+    good_doc()
+
+    class SlowLLM(FakeLLM):
+        async def complete_json(self, system, user, *, max_tokens=None, schema=None):
+            await asyncio.sleep(0.4)
+            return await super().complete_json(system, user, max_tokens=max_tokens, schema=schema)
+
+    llm = use_llm(SlowLLM())
+    a, b = await asyncio.gather(draft(async_client), draft(async_client))
+    statuses = sorted([a.status_code, b.status_code])
+    assert statuses == [201, 409]
+    loser = a if a.status_code == 409 else b
+    assert loser.json()["code"] == "GENERATION_IN_PROGRESS" and len(llm.calls) == 2
+    assert (await draft(async_client)).json()["code"] == "DUPLICATE_REQUEST"           # and the in-flight marker was released

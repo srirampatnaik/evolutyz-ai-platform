@@ -1,4 +1,5 @@
 import React from "react";
+import Link from "next/link";
 import { AlertTriangle, CheckCircle2, Loader2, XCircle } from "lucide-react";
 import { ApiError, DraftStatus } from "@/lib/blogApi";
 
@@ -12,6 +13,13 @@ export function Spinner({ label }: { label: string }) {
   return <div role="status" className="flex items-center gap-2 text-sm text-slate-600"><Loader2 className="w-4 h-4 animate-spin" />{label}</div>;
 }
 
+/** Spinner with an elapsed-time counter, for the 20-90 second generation calls. */
+export function Elapsed({ label }: { label: string }) {
+  const [seconds, setSeconds] = React.useState(0);
+  React.useEffect(() => { const t = setInterval(() => setSeconds((x) => x + 1), 1000); return () => clearInterval(t); }, []);
+  return <Spinner label={`${label} (${seconds}s)`} />;
+}
+
 export function ErrorBox({ error }: { error: unknown }) {
   if (!error) return null;
   const e = error as ApiError;
@@ -19,7 +27,8 @@ export function ErrorBox({ error }: { error: unknown }) {
   return (
     <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">
       <div className="flex items-start gap-2"><XCircle className="w-4 h-4 mt-0.5 shrink-0" /><div>
-        <p>{e.message || "Something went wrong."}</p>
+        <p>{e.message || "Something went wrong."}{typeof e.retryAfter === "number" ? ` Try again in about ${e.retryAfter} seconds.` : ""}</p>
+        {e.existingDraftId && <p className="mt-1"><Link className="font-semibold underline" href={`/blog/${e.existingDraftId}`}>Open that draft</Link></p>}
         {violations && <ul className="mt-1 list-disc pl-5 text-xs">{violations.map((v, i) => <li key={i}>{v.type}{v.phrase ? `: "${v.phrase}"` : v.claim ? `: "${v.claim}"` : ""}</li>)}</ul>}
       </div></div>
     </div>

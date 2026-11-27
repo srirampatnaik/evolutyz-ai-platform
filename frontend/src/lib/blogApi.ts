@@ -33,7 +33,7 @@ export interface Citation {
 export interface Claim { text: string; evidence: string[] }
 export interface ImageSuggestion {
   placement: string; alt_text: string; prompt: string;
-  asset?: { key: string; content_type: string; model: string; prompt_used: string; generated_at: string; generated_by: string };
+  asset?: { key: string; content_type: string; model: string; provider?: string | null; prompt_used: string; generated_at: string; generated_by: string };
 }
 export interface Warning { type: string; [key: string]: unknown }
 export interface DraftSummary { id: string; scope_key: string; topic: string; title: string; status: DraftStatus; created_by: string; created_at: string }
@@ -47,9 +47,32 @@ export interface Draft extends DraftSummary {
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public details?: unknown) { super(message); }
+  get retryAfter(): number | null {
+    const v = (this.details as { retry_after_seconds?: number | null } | undefined)?.retry_after_seconds;
+    return typeof v === "number" ? v : null;
+  }
+  get existingDraftId(): string | null {
+    const v = (this.details as { existing_draft_id?: string } | undefined)?.existing_draft_id;
+    return typeof v === "string" ? v : null;
+  }
 }
 
 const FRIENDLY: Record<string, string> = {
+  LLM_NOT_CONFIGURED: "The writing model is not configured yet (the API key is missing). Ask the administrator to add it, then try again.",
+  LLM_AUTH_FAILED: "The AI provider rejected the API key, or the account may not use this model. Nothing was written. Ask the administrator to check the key.",
+  LLM_RATE_LIMITED: "The AI provider is limiting requests right now. Wait a moment and try again.",
+  LLM_TIMEOUT: "The AI provider took too long to answer. Nothing was saved. Try again.",
+  LLM_PROVIDER_ERROR: "The AI provider could not complete the request (it may be overloaded, or the model name is wrong). Nothing was saved. Try again shortly.",
+  LLM_BAD_RESPONSE: "The AI answered in a form we could not use (incomplete or malformed). Nothing was saved. Try again.",
+  LLM_REFUSED: "The AI declined to write this. Rephrase the brief or choose a different topic.",
+  IMAGE_AUTH_FAILED: "The image provider rejected the API key, or this account may not use the image model.",
+  IMAGE_RATE_LIMITED: "The image provider is limiting requests right now. Wait a moment and try again.",
+  IMAGE_TIMEOUT: "The image provider took too long. Try again.",
+  IMAGE_PROVIDER_ERROR: "The image provider could not create the image. Try again, or change the prompt.",
+  IMAGE_BAD_RESPONSE: "The image provider returned something that is not a usable image. Try again.",
+  IMAGE_REJECTED: "The image provider's safety system declined this prompt. Edit the prompt and try again.",
+  DUPLICATE_REQUEST: "You just generated a draft from exactly this request.",
+  GENERATION_IN_PROGRESS: "This exact request is already being generated. Wait for it to finish.",
   NO_APPROVED_CONSTITUTION: "No approved Brand Constitution exists for this scope yet. A brand reviewer must approve one before drafts can be written.",
   INSUFFICIENT_EVIDENCE: "No approved, externally usable company evidence matched this request. A knowledge reviewer must approve relevant documents and allow external marketing use first.",
   DRAFT_VIOLATES_BRAND_RULES: "The text breaks a blocking brand rule, so it was not saved.",
@@ -65,7 +88,11 @@ async function parse(res: Response): Promise<ApiError> {
   let body: { error?: string; code?: string; details?: unknown; detail?: unknown } = {};
   try { body = await res.json(); } catch { /* not JSON */ }
   const code = body.code || (res.status === 422 ? "VALIDATION_FAILED" : `HTTP_${res.status}`);
-  return new ApiError(res.status, code, FRIENDLY[code] || body.error || `Request failed (HTTP ${res.status}).`, body.details ?? body.detail);
+  let message = FRIENDLY[code] || body.error;
+  if (!message && Array.isArray(body.detail)) {   // FastAPI request validation: [{loc: [...], msg: "..."}]
+    message = (body.detail as { loc?: unknown[]; msg?: string }[]).map((d) => `${String((d.loc || []).slice(-1)[0] ?? "field")}: ${d.msg}`).join("; ");
+  }
+  return new ApiError(res.status, code, message || `Request failed (HTTP ${res.status}).`, body.details ?? body.detail);
 }
 
 function headers(json = false): HeadersInit {
@@ -83,7 +110,18 @@ async function request<T>(path: string, init: RequestInit = {}, json = false): P
   return (await res.json()) as T;
 }
 
+export interface Readiness {
+  scope: string;
+  text_model: { provider: string | null; model: string | null; configured: boolean };
+  image_model: { provider: string | null; model: string | null; configured: boolean };
+  constitution: { approved: boolean; version: number | null };
+  evidence: { approved_documents: number; approved_chunks: number };
+  can_generate: boolean; can_generate_images: boolean;
+  blockers: { code: string; message: string }[];
+}
+
 export const blogApi = {
+  readiness: () => request<Readiness>("/readiness"),
   list: (status?: DraftStatus) => request<DraftSummary[]>(`/drafts${status ? `?status=${status}` : ""}`),
   get: (id: string) => request<Draft>(`/drafts/${id}`),
   create: (b: { topic: string; audience: string; brief: string; scope?: string }) =>
