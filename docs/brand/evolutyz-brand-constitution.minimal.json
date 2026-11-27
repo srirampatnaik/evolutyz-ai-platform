@@ -1,0 +1,379 @@
+{
+  "scope": "corporate",
+  "title": "Evolutyz corporate Brand Constitution: MINIMAL v1 for the first Blog Writing Agent (proposed, awaiting human approval)",
+  "change_summary": "PROPOSED, NOT APPROVED. Identity, services, audience and process wording are verbatim facts from the official website (see source_references). Voice, style, terminology rules, banned phrases, CTA and restricted-claim rules are PROPOSED engineering defaults for the first demo and take effect only if a human brand reviewer approves this version. No approved claims are included.",
+  "rules": {
+    "company_identity": {
+      "brand_name": "Evolutyz",
+      "website": "https://www.evolutyz.com/",
+      "boilerplate": "Evolutyz is your AI and Product Engineering partner. We deliver enterprise-grade digital products, data & AI solutions, and quality engineering services."
+    },
+    "company_description": {
+      "short": "Evolutyz is your AI and Product Engineering partner. We deliver enterprise-grade digital products, data & AI solutions, and quality engineering services."
+    },
+    "vision_mission": {},
+    "positioning": {
+      "statement": "Evolutyz works alongside enterprise platform teams who need partners that understand both legacy modernization and AI integration.",
+      "differentiators": [
+        "Engineers are trained across the full stack (product engineering, data pipelines, quality automation, DevOps) instead of single-skill specialists.",
+        "AI-native applications are built from day one with the architecture, testing, and DevOps maturity required for enterprise scale.",
+        "Legacy systems are evolved incrementally (cloud-native architecture, API layers, AI capabilities) without rip-and-replace risk."
+      ]
+    },
+    "services": [
+      {
+        "name": "Digital Product Engineering",
+        "description": "Build the product that will move the business forward, end to end: identify effective digital strategies, accelerate time to market, and release more intelligent features.",
+        "capabilities": [
+          "Application Development (Web, Mobile, API)",
+          "Platform Engineering & Modernization",
+          "Cloud-Native Architecture",
+          "DevOps & CI/CD Automation"
+        ],
+        "evidence_refs": [
+          "web-svc-dpe",
+          "web-home"
+        ]
+      },
+      {
+        "name": "Data & AI Engineering",
+        "description": "Turn data into competitive advantage: enterprise AI systems from predictive analytics to production ML pipelines and generative AI solutions.",
+        "capabilities": [
+          "Data Platform Architecture",
+          "ML/AI Implementation & MLOps",
+          "Predictive Analytics",
+          "Cloud Data Warehouses"
+        ],
+        "evidence_refs": [
+          "web-svc-dai",
+          "web-home"
+        ]
+      },
+      {
+        "name": "Quality Engineering & Automation",
+        "description": "Ship faster without sacrificing quality: enterprise test automation frameworks and QE practices that accelerate releases.",
+        "capabilities": [
+          "Test Automation Frameworks",
+          "Performance & Load Testing",
+          "CI/CD Integration",
+          "Autonomous Testing & AI-Powered QA"
+        ],
+        "evidence_refs": [
+          "web-svc-qe",
+          "web-home"
+        ]
+      }
+    ],
+    "target_audiences": [
+      {
+        "name": "Enterprise platform and engineering teams",
+        "description": "Enterprise platform teams who need partners that understand both legacy modernization and AI integration.",
+        "pain_points": [
+          "Vendors that send single-skilled specialists: AI people who do not understand legacy systems, or modernization teams who cannot integrate ML models."
+        ],
+        "goals": [
+          "Evolve legacy platforms incrementally while adding AI capabilities."
+        ],
+        "preferred_channels": []
+      },
+      {
+        "name": "Industries served",
+        "description": "Automotive, Education, Financial Services, Quick Service Restaurants (QSR), and Retail & CPG.",
+        "pain_points": [],
+        "goals": [],
+        "preferred_channels": []
+      }
+    ],
+    "voice_and_tone": {
+      "voice_attributes": [
+        {
+          "name": "Clear and practical",
+          "description": "Plain, specific language about what the work involves.",
+          "do": [
+            "Explain concretely what the work involves",
+            "Use plain, specific language"
+          ],
+          "dont": [
+            "Use vague buzzwords",
+            "Overpromise"
+          ]
+        },
+        {
+          "name": "Confident but evidence-based",
+          "description": "Confidence comes from what the approved company knowledge supports.",
+          "do": [
+            "State only what the approved company knowledge supports",
+            "Lead with the reader's problem, then the approach"
+          ],
+          "dont": [
+            "Make claims without a source",
+            "Use superlatives such as best, world-class or first"
+          ]
+        },
+        {
+          "name": "Credible to engineers",
+          "description": "Written for a technical buyer.",
+          "do": [
+            "Name the practice or capability when the evidence does"
+          ],
+          "dont": [
+            "Oversimplify technical subjects"
+          ]
+        }
+      ],
+      "tone_by_context": {
+        "blog": "Informative and professional, conversational rather than formal; written for senior engineering and technology leaders; no hard sell."
+      }
+    },
+    "writing_style": {
+      "point_of_view": "'We' for Evolutyz and 'you' or 'your teams' for the reader.",
+      "reading_level": "Professional plain English: short sentences, minimal jargon, acronyms explained on first use.",
+      "spelling_variant": "US English",
+      "sentence_guidelines": [
+        "Prefer short, active sentences",
+        "Open each section with the reader's problem or question"
+      ],
+      "formatting_rules": [
+        "Use a clear title, an introduction, descriptive section headings and a short conclusion",
+        "Keep paragraphs short",
+        "Use bullet lists only for capabilities or steps"
+      ],
+      "grammar_rules": []
+    },
+    "preferred_terminology": [
+      {
+        "term": "Evolutyz",
+        "use_instead_of": [],
+        "notes": "The company name is written with a capital E."
+      },
+      {
+        "term": "Digital Product Engineering",
+        "use_instead_of": [],
+        "notes": "Service name exactly as on the website."
+      },
+      {
+        "term": "Data & AI Engineering",
+        "use_instead_of": [],
+        "notes": "Service name exactly as on the website."
+      },
+      {
+        "term": "Quality Engineering & Automation",
+        "use_instead_of": [],
+        "notes": "Service name exactly as on the website."
+      }
+    ],
+    "banned_phrases": [
+      {
+        "phrase": "game-changing",
+        "severity": "warn",
+        "reason": "Generic marketing cliché."
+      },
+      {
+        "phrase": "revolutionary",
+        "severity": "warn",
+        "reason": "Generic marketing cliché."
+      },
+      {
+        "phrase": "best-in-class",
+        "severity": "warn",
+        "reason": "Generic marketing cliché."
+      },
+      {
+        "phrase": "world-class",
+        "severity": "warn",
+        "reason": "Generic marketing cliché."
+      },
+      {
+        "phrase": "cutting-edge",
+        "severity": "warn",
+        "reason": "Generic marketing cliché."
+      },
+      {
+        "phrase": "unparalleled",
+        "severity": "warn",
+        "reason": "Generic marketing cliché."
+      }
+    ],
+    "approved_claims": [],
+    "restricted_claims": [
+      {
+        "claim": "Domino",
+        "restriction": "prohibited",
+        "reason": "The first demo never names clients: no client permission is on file."
+      },
+      {
+        "claim": "MOTOR Information",
+        "restriction": "prohibited",
+        "reason": "The first demo never names clients: no client permission is on file."
+      },
+      {
+        "claim": "Meijer",
+        "restriction": "prohibited",
+        "reason": "The first demo never names clients: no client permission is on file."
+      },
+      {
+        "claim": "Delta Dental",
+        "restriction": "prohibited",
+        "reason": "The first demo never names clients: no client permission is on file."
+      },
+      {
+        "claim": "Keypath",
+        "restriction": "prohibited",
+        "reason": "The first demo never names clients: no client permission is on file."
+      },
+      {
+        "claim": "Travogram",
+        "restriction": "prohibited",
+        "reason": "The first demo never names clients: no client permission is on file."
+      },
+      {
+        "claim": "Affinitiv",
+        "restriction": "prohibited",
+        "reason": "The first demo never names clients: no client permission is on file."
+      },
+      {
+        "claim": "Worthington",
+        "restriction": "prohibited",
+        "reason": "The first demo never names clients: no client permission is on file."
+      },
+      {
+        "claim": "Vixxo",
+        "restriction": "prohibited",
+        "reason": "The first demo never names clients: no client permission is on file."
+      },
+      {
+        "claim": "Aspen Dental",
+        "restriction": "prohibited",
+        "reason": "The first demo never names clients: no client permission is on file."
+      },
+      {
+        "claim": "Mastercard",
+        "restriction": "prohibited",
+        "reason": "The first demo never names clients: no client permission is on file."
+      },
+      {
+        "claim": "Perdoceo",
+        "restriction": "prohibited",
+        "reason": "The first demo never names clients: no client permission is on file."
+      },
+      {
+        "claim": "Wendy",
+        "restriction": "prohibited",
+        "reason": "The first demo never names clients: no client permission is on file."
+      },
+      {
+        "claim": "award winning",
+        "restriction": "prohibited",
+        "reason": "Not approved for use until the brand owner confirms it and its source."
+      },
+      {
+        "claim": "award-winning",
+        "restriction": "prohibited",
+        "reason": "Not approved for use until the brand owner confirms it and its source."
+      },
+      {
+        "claim": "world's first",
+        "restriction": "prohibited",
+        "reason": "Not approved for use until the brand owner confirms it and its source."
+      },
+      {
+        "claim": "world's largest",
+        "restriction": "prohibited",
+        "reason": "Not approved for use until the brand owner confirms it and its source."
+      },
+      {
+        "claim": "guaranteed results",
+        "restriction": "prohibited",
+        "reason": "Not approved for use until the brand owner confirms it and its source."
+      },
+      {
+        "claim": "38 AI systems",
+        "restriction": "prohibited",
+        "reason": "Not approved for use until the brand owner confirms it and its source."
+      },
+      {
+        "claim": "2% attrition",
+        "restriction": "prohibited",
+        "reason": "Not approved for use until the brand owner confirms it and its source."
+      },
+      {
+        "claim": "since 2011",
+        "restriction": "prohibited",
+        "reason": "Not approved for use until the brand owner confirms it and its source."
+      }
+    ],
+    "cta_guidelines": {
+      "principles": [
+        "End with a low-pressure invitation to talk or learn more",
+        "Never promise outcomes or timelines in a call to action"
+      ],
+      "approved_ctas": [
+        {
+          "text": "Get in touch",
+          "context": "Matches the website's contact call to action"
+        }
+      ],
+      "banned_ctas": [],
+      "placement_rules": [
+        "One call to action, in the conclusion"
+      ]
+    },
+    "content_guidelines": {
+      "general_rules": [
+        "Write only from approved Evolutyz knowledge; if the evidence does not support a point, leave it out",
+        "Never name clients, quote client staff, or cite client results or figures",
+        "Do not invent statistics, awards, customers or dates"
+      ],
+      "by_content_type": {
+        "blog": [
+          "Title, introduction, three to five sections, conclusion",
+          "About 600 to 900 words",
+          "Suggest one image concept for the article and for each major section"
+        ],
+        "image": [
+          "Clean, abstract or diagrammatic editorial illustrations",
+          "No text, logos or real people",
+          "Calm, professional colour palette"
+        ]
+      },
+      "seo_rules": [],
+      "compliance_rules": [
+        "Client material needs documented client permission, which the first demo's knowledge set does not contain"
+      ],
+      "inclusive_language_rules": []
+    },
+    "visual_identity": {}
+  },
+  "source_references": [
+    {
+      "ref_id": "web-home",
+      "title": "Evolutyz website: home",
+      "uri": "https://www.evolutyz.com/",
+      "document_type": "WEBSITE_PAGE"
+    },
+    {
+      "ref_id": "web-our-story",
+      "title": "Evolutyz website: our story",
+      "uri": "https://www.evolutyz.com/our-story/",
+      "document_type": "WEBSITE_PAGE"
+    },
+    {
+      "ref_id": "web-svc-dpe",
+      "title": "Evolutyz website: Digital Product Engineering",
+      "uri": "https://www.evolutyz.com/services/digital-product-engineering",
+      "document_type": "WEBSITE_PAGE"
+    },
+    {
+      "ref_id": "web-svc-dai",
+      "title": "Evolutyz website: Data & AI Engineering",
+      "uri": "https://www.evolutyz.com/services/data-ai-engineering",
+      "document_type": "WEBSITE_PAGE"
+    },
+    {
+      "ref_id": "web-svc-qe",
+      "title": "Evolutyz website: Quality Engineering",
+      "uri": "https://www.evolutyz.com/services/quality-engineering",
+      "document_type": "WEBSITE_PAGE"
+    }
+  ]
+}

@@ -1,0 +1,576 @@
+{
+  "generated_by": "scripts/demo/build_evidence_set.py",
+  "documents": [
+    {
+      "title": "Evolutyz: company overview",
+      "file": "company-overview.md",
+      "document_category": "COMPANY_INFORMATION",
+      "source_url": "https://www.evolutyz.com/our-story/",
+      "file_sha256": "ab970d946256585e7f997eb49c1e2662789aa0317c1b982a77c37371ab9a2a58",
+      "passages": [
+        {
+          "section": "Who we work with",
+          "kind": "text",
+          "text": "We work alongside enterprise platform teams who need partners that understand both legacy modernization and AI integration.",
+          "source_url": "https://www.evolutyz.com/our-story/",
+          "source_version": "current",
+          "source_document_id": "6bd4bf7a-5617-4159-aff7-b43d2ca24d06",
+          "source_chunk_index": 0,
+          "source_chunk_sha256": "e35f3226290f374b965f1bfdc5875754a08dbab91bb244c5538ab4a4ccba90a6",
+          "quote_sha256": "7617cd6232b3311322114a0400386edfcf5e18eb308bc4583c70e75df08acb11"
+        },
+        {
+          "section": "How our engineers are trained",
+          "kind": "text",
+          "text": "Your platform team works in cross-functional pods where everyone touches everything. But most vendors still send single-skilled specialists: AI people who don't understand your legacy systems, or modernization teams who can't integrate ML models. We train our engineers across the full stack - product engineering, data pipelines, quality automation, DevOps - because that's how your teams actually operate.",
+          "source_url": "https://www.evolutyz.com/our-story/",
+          "source_version": "current",
+          "source_document_id": "6bd4bf7a-5617-4159-aff7-b43d2ca24d06",
+          "source_chunk_index": 0,
+          "source_chunk_sha256": "e35f3226290f374b965f1bfdc5875754a08dbab91bb244c5538ab4a4ccba90a6",
+          "quote_sha256": "039f05ec503ae3722afd52fc0a3a8473441f8a3959765dc726018b235b19c656"
+        },
+        {
+          "section": "How we build",
+          "kind": "text",
+          "text": "We build AI-native applications from day one with the architecture, testing, and DevOps maturity required for enterprise scale.",
+          "source_url": "https://www.evolutyz.com/our-story/",
+          "source_version": "current",
+          "source_document_id": "6bd4bf7a-5617-4159-aff7-b43d2ca24d06",
+          "source_chunk_index": 0,
+          "source_chunk_sha256": "e35f3226290f374b965f1bfdc5875754a08dbab91bb244c5538ab4a4ccba90a6",
+          "quote_sha256": "cdec747699e1c76dec87f0bd2e024947b5185c2bdba24395b2a107776edc3782"
+        },
+        {
+          "section": "Legacy platforms",
+          "kind": "text",
+          "text": "Our teams understand how to evolve legacy systems incrementally - adding cloud-native architecture, API layers, and AI capabilities without rip-and-replace risk.",
+          "source_url": "https://www.evolutyz.com/our-story/",
+          "source_version": "current",
+          "source_document_id": "6bd4bf7a-5617-4159-aff7-b43d2ca24d06",
+          "source_chunk_index": 1,
+          "source_chunk_sha256": "cf4ee8640026dec4c816f7502d781dfedb8a297a1cfb5364294a4189412bbd20",
+          "quote_sha256": "c5f628759d66945c6ae7ebb469ba2ec47cc4934b773c19bfd625d3d35d1837c3"
+        },
+        {
+          "section": "Our teams",
+          "kind": "text",
+          "text": "We hire W2 employees who build careers with us, not contractors chasing the next gig.",
+          "source_url": "https://www.evolutyz.com/our-story/",
+          "source_version": "current",
+          "source_document_id": "6bd4bf7a-5617-4159-aff7-b43d2ca24d06",
+          "source_chunk_index": 1,
+          "source_chunk_sha256": "cf4ee8640026dec4c816f7502d781dfedb8a297a1cfb5364294a4189412bbd20",
+          "quote_sha256": "f7cf10bf1fda12ab2aa83aee9f1c4615f2ef08eda9210874d40050c9a96710d0"
+        }
+      ]
+    },
+    {
+      "title": "Service: Digital Product Engineering",
+      "file": "service-digital-product-engineering.md",
+      "document_category": "SERVICE_INFORMATION",
+      "source_url": "https://www.evolutyz.com/services/digital-product-engineering",
+      "file_sha256": "897617749654d692ddb0d9982cda1c084fcbd445f164dc4c9083eaafcc65d065",
+      "passages": [
+        {
+          "section": "What it is",
+          "kind": "text",
+          "text": "Let's build the product that will move your business forward. When you're ready to build at the speed your business demands, we're ready to partner with you end to end. We help you identify effective digital strategies, accelerate your time to market, and release more intelligent features.",
+          "source_url": "https://www.evolutyz.com/services/digital-product-engineering",
+          "source_version": "current",
+          "source_document_id": "d2a5e5dc-2bb9-4419-897a-704dec4b1622",
+          "source_chunk_index": 0,
+          "source_chunk_sha256": "e3ff98ff84b840f7f782478c93dc6e0ff0127618fc1407db678d4c39556fdba4",
+          "quote_sha256": "4c8330fc29243725d56c2972d1619cf5838c0a242ebe65f4cc2213610ebaa2ca"
+        },
+        {
+          "section": "What it is",
+          "kind": "text",
+          "text": "We bring deep technical expertise across the full product development lifecycle, from initial concept to scaled production systems.",
+          "source_url": "https://www.evolutyz.com/services/digital-product-engineering",
+          "source_version": "current",
+          "source_document_id": "d2a5e5dc-2bb9-4419-897a-704dec4b1622",
+          "source_chunk_index": 0,
+          "source_chunk_sha256": "e3ff98ff84b840f7f782478c93dc6e0ff0127618fc1407db678d4c39556fdba4",
+          "quote_sha256": "cac45f88bc671cc84a950d05cc1e79ad7a84495c336d7066b478c9a1dc0060ec"
+        },
+        {
+          "section": "Capabilities",
+          "kind": "bullet",
+          "text": "Application Development (Web, Mobile, API)",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 2,
+          "source_chunk_sha256": "8b66e2a61737d8576ad1a4ee42ecb0c31d7a00bd8255177553f7102564930a4b",
+          "quote_sha256": "27ad281a1db1e110eda00b107b8f7a363f2e83476b549860c26ac709b360d179"
+        },
+        {
+          "section": "Capabilities",
+          "kind": "bullet",
+          "text": "Platform Engineering & Modernization",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 2,
+          "source_chunk_sha256": "8b66e2a61737d8576ad1a4ee42ecb0c31d7a00bd8255177553f7102564930a4b",
+          "quote_sha256": "83ee77e905f9fa089beaade166776406a4b5ebe5c3f5ea944b0ebbae34b6d0b3"
+        },
+        {
+          "section": "Capabilities",
+          "kind": "bullet",
+          "text": "Cloud-Native Architecture",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 2,
+          "source_chunk_sha256": "8b66e2a61737d8576ad1a4ee42ecb0c31d7a00bd8255177553f7102564930a4b",
+          "quote_sha256": "f5854e238951bfca0f69c99112b8b12a6a97ea5ae0ca6391e3aade97654baf20"
+        },
+        {
+          "section": "Capabilities",
+          "kind": "bullet",
+          "text": "DevOps & CI/CD Automation",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 2,
+          "source_chunk_sha256": "8b66e2a61737d8576ad1a4ee42ecb0c31d7a00bd8255177553f7102564930a4b",
+          "quote_sha256": "b7cd037add69b5c834e1fa0de921250993b0ed94773d15b91dfd39167014e41c"
+        }
+      ]
+    },
+    {
+      "title": "Service: Data & AI Engineering",
+      "file": "service-data-ai-engineering.md",
+      "document_category": "SERVICE_INFORMATION",
+      "source_url": "https://www.evolutyz.com/services/data-ai-engineering",
+      "file_sha256": "ce2f1dbb7fb797ab34bdffeb76fa4c4c069561be913b775b041e2215b715a768",
+      "passages": [
+        {
+          "section": "What it is",
+          "kind": "text",
+          "text": "Transform your data into competitive advantage. We build enterprise AI systems that deliver measurable business impact - from predictive analytics to production ML pipelines and generative AI solutions.",
+          "source_url": "https://www.evolutyz.com/services/data-ai-engineering",
+          "source_version": "current",
+          "source_document_id": "f66b5f4f-cf32-4ae2-9578-fafaa4eb45c6",
+          "source_chunk_index": 0,
+          "source_chunk_sha256": "796ab3bc02bcae6508ac9d3990c1a7cf71f3443121839ed35fe6ad2740bf56cf",
+          "quote_sha256": "f85d86f79b24ab9c0ee3feaf146d419414ac5ff18f268d88b319b194b8787481"
+        },
+        {
+          "section": "What it is",
+          "kind": "text",
+          "text": "Deep expertise in data engineering, machine learning, and AI systems.",
+          "source_url": "https://www.evolutyz.com/services/data-ai-engineering",
+          "source_version": "current",
+          "source_document_id": "f66b5f4f-cf32-4ae2-9578-fafaa4eb45c6",
+          "source_chunk_index": 0,
+          "source_chunk_sha256": "796ab3bc02bcae6508ac9d3990c1a7cf71f3443121839ed35fe6ad2740bf56cf",
+          "quote_sha256": "842b7c4f64555e989eab8471d03e01016d35d460ac42b9f27702798c52d503f2"
+        },
+        {
+          "section": "Capabilities",
+          "kind": "bullet",
+          "text": "Data Platform Architecture",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 3,
+          "source_chunk_sha256": "e317603c7eeca3d247c582c9f08f57d464ac479054d4776964e5d9fa8a75fce8",
+          "quote_sha256": "ca28e8ebc90fb03413301f0de73860b150828445becb4a0a528dab09af3a6242"
+        },
+        {
+          "section": "Capabilities",
+          "kind": "bullet",
+          "text": "ML/AI Implementation & MLOps",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 3,
+          "source_chunk_sha256": "e317603c7eeca3d247c582c9f08f57d464ac479054d4776964e5d9fa8a75fce8",
+          "quote_sha256": "f51e36529d091e6e1f8786550b0127cc1d80e1f98995dd6e1902784ab979a071"
+        },
+        {
+          "section": "Capabilities",
+          "kind": "bullet",
+          "text": "Predictive Analytics",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 3,
+          "source_chunk_sha256": "e317603c7eeca3d247c582c9f08f57d464ac479054d4776964e5d9fa8a75fce8",
+          "quote_sha256": "fa992ee1f66395398947a4b8821280010e9d6a3f3cc3a1351e8f5ee80fc17d66"
+        },
+        {
+          "section": "Capabilities",
+          "kind": "bullet",
+          "text": "Cloud Data Warehouses",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 3,
+          "source_chunk_sha256": "e317603c7eeca3d247c582c9f08f57d464ac479054d4776964e5d9fa8a75fce8",
+          "quote_sha256": "4b3a67625d81dc06881dd5a2f7e75ad754e31eb4b1afd8d6c318cf66673302ce"
+        }
+      ]
+    },
+    {
+      "title": "Service: Quality Engineering & Automation",
+      "file": "service-quality-engineering.md",
+      "document_category": "SERVICE_INFORMATION",
+      "source_url": "https://www.evolutyz.com/services/quality-engineering",
+      "file_sha256": "6f81e0614b7027148221513e32ac7093498d72aec428586750e3ecbe2e197705",
+      "passages": [
+        {
+          "section": "What it is",
+          "kind": "text",
+          "text": "Ship faster without sacrificing quality. We build enterprise test automation frameworks and QE practices that accelerate your releases while ensuring rock-solid reliability at scale.",
+          "source_url": "https://www.evolutyz.com/services/quality-engineering",
+          "source_version": "current",
+          "source_document_id": "b0600dc0-5fba-422b-94de-1b373e0a902c",
+          "source_chunk_index": 0,
+          "source_chunk_sha256": "957d484a24214508b65aa0d99e059577450f7755c24aed965c20fdeba472ddc5",
+          "quote_sha256": "e30472949e8e6411b46f725eea9300be27d35f8e9df384c05fd7b47e63742c19"
+        },
+        {
+          "section": "Capabilities",
+          "kind": "bullet",
+          "text": "Test Automation Frameworks",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 4,
+          "source_chunk_sha256": "2f6c04303c393b2baa233651c5c2d82a2ceb67f1774ecc31bda061b7fc219ef4",
+          "quote_sha256": "1327cfacf33a445bbe1b9397969f74a07510c7bf5124b1bd68600f6684bc280e"
+        },
+        {
+          "section": "Capabilities",
+          "kind": "bullet",
+          "text": "Performance & Load Testing",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 4,
+          "source_chunk_sha256": "2f6c04303c393b2baa233651c5c2d82a2ceb67f1774ecc31bda061b7fc219ef4",
+          "quote_sha256": "ace297741ec6d8002d432d7c1b8bfcae8ef5ab33884530e6a1c09dedc1a11233"
+        },
+        {
+          "section": "Capabilities",
+          "kind": "bullet",
+          "text": "CI/CD Integration",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 4,
+          "source_chunk_sha256": "2f6c04303c393b2baa233651c5c2d82a2ceb67f1774ecc31bda061b7fc219ef4",
+          "quote_sha256": "b2169ec85515c6a13607be029004fcacbcbd6eb00543c274187d3859a371e594"
+        },
+        {
+          "section": "Capabilities",
+          "kind": "bullet",
+          "text": "Autonomous Testing & AI-Powered QA",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 4,
+          "source_chunk_sha256": "2f6c04303c393b2baa233651c5c2d82a2ceb67f1774ecc31bda061b7fc219ef4",
+          "quote_sha256": "874a8b5e174418ea2f46457e22b20218734c2f01d3d2b7112f39bddaa12acac9"
+        }
+      ]
+    },
+    {
+      "title": "Evolutyz delivery process",
+      "file": "delivery-process.md",
+      "document_category": "COMPANY_INFORMATION",
+      "source_url": "https://www.evolutyz.com/",
+      "file_sha256": "4eb0dcb3038a776bbe1fcac24de92d12b5013dd1dd59deb74b7043fb392ee65f",
+      "passages": [
+        {
+          "section": "Discovery",
+          "kind": "bullet",
+          "text": "Platform Assessment",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 8,
+          "source_chunk_sha256": "ca44dd0673c4379851c4643006d1767b71561e5c120c0696fbcb43b39f2340c5",
+          "quote_sha256": "e82f336ad69b146dd6fe53b9371d37badfdb1f686706a185b557aa5120ee7767"
+        },
+        {
+          "section": "Discovery",
+          "kind": "bullet",
+          "text": "Discovery Workshops",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 8,
+          "source_chunk_sha256": "ca44dd0673c4379851c4643006d1767b71561e5c120c0696fbcb43b39f2340c5",
+          "quote_sha256": "b433b193669e0662eff3280232f6609edafaeee852b33371c0421a568e64bb74"
+        },
+        {
+          "section": "Discovery",
+          "kind": "bullet",
+          "text": "Technical Architecture Review",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 8,
+          "source_chunk_sha256": "ca44dd0673c4379851c4643006d1767b71561e5c120c0696fbcb43b39f2340c5",
+          "quote_sha256": "fbfad7120714bd51e3a8e58dae9e262686681111113e3a168ce1421b5db8f915"
+        },
+        {
+          "section": "Discovery",
+          "kind": "bullet",
+          "text": "Roadmap Planning",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 8,
+          "source_chunk_sha256": "ca44dd0673c4379851c4643006d1767b71561e5c120c0696fbcb43b39f2340c5",
+          "quote_sha256": "b85951b6981b1610b9edfa9911f59cbd51e2664b26f8f1e3ac3bbf1fe854f9d3"
+        },
+        {
+          "section": "Strategy & Design",
+          "kind": "bullet",
+          "text": "System Architecture",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 9,
+          "source_chunk_sha256": "1d0f2eea00a4b87fce6aa7b4ba916c39422a01e36323f56a284a3cc62a82e73b",
+          "quote_sha256": "e42fba3fc1913c3dee6a653909c4f4175daf1e813f39b80635d40fbdac78a2aa"
+        },
+        {
+          "section": "Strategy & Design",
+          "kind": "bullet",
+          "text": "API & Integration Design",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 9,
+          "source_chunk_sha256": "1d0f2eea00a4b87fce6aa7b4ba916c39422a01e36323f56a284a3cc62a82e73b",
+          "quote_sha256": "0889fb95cfde6dfddc5f2954eac34161e854a0d70cd799bbc8002277ee629c13"
+        },
+        {
+          "section": "Strategy & Design",
+          "kind": "bullet",
+          "text": "Data Pipeline Design",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 9,
+          "source_chunk_sha256": "1d0f2eea00a4b87fce6aa7b4ba916c39422a01e36323f56a284a3cc62a82e73b",
+          "quote_sha256": "f4933084d866e05561ba296fbe4c419e43f7f109978b7a1490f71d97711a2b0e"
+        },
+        {
+          "section": "Strategy & Design",
+          "kind": "bullet",
+          "text": "Technical Specifications",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 9,
+          "source_chunk_sha256": "1d0f2eea00a4b87fce6aa7b4ba916c39422a01e36323f56a284a3cc62a82e73b",
+          "quote_sha256": "5e26d86f59570c86cc579f33a4f1286d03d3ace4b8370c4f6ca9e674869617b3"
+        },
+        {
+          "section": "Development",
+          "kind": "bullet",
+          "text": "Agile Engineering",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 10,
+          "source_chunk_sha256": "9c1d90376086687e1f9d9886befa514778895f298952063a1edc4b6f486ffcb5",
+          "quote_sha256": "8ec3821b0f76cc7a2a30f63acdc34b5d55f10c641042b268cf13ba27bd8cfb8d"
+        },
+        {
+          "section": "Development",
+          "kind": "bullet",
+          "text": "CI/CD & Automated Testing",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 10,
+          "source_chunk_sha256": "9c1d90376086687e1f9d9886befa514778895f298952063a1edc4b6f486ffcb5",
+          "quote_sha256": "274d12ba94d2977054dd760ef6881d0fe3e6240423537e5e939c059636170c58"
+        },
+        {
+          "section": "Development",
+          "kind": "bullet",
+          "text": "Code & Security Reviews",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 10,
+          "source_chunk_sha256": "9c1d90376086687e1f9d9886befa514778895f298952063a1edc4b6f486ffcb5",
+          "quote_sha256": "810b55322011b3caf463c0765c4bbed8a83d7144b59bfcf9eb868f777a1d598e"
+        },
+        {
+          "section": "Development",
+          "kind": "bullet",
+          "text": "Quality Assurance",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 10,
+          "source_chunk_sha256": "9c1d90376086687e1f9d9886befa514778895f298952063a1edc4b6f486ffcb5",
+          "quote_sha256": "49252934c11d1f7ad8d5d0e554218207c1cdfdd7befd23e4417518f9f8ff21d4"
+        },
+        {
+          "section": "Launch",
+          "kind": "bullet",
+          "text": "Production Deployment",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 11,
+          "source_chunk_sha256": "2d02fabe36f2dcc3173ef4aa2f0ab995f161c2cc238bed387837fe2b31baf0fc",
+          "quote_sha256": "c697714dd5573f0f2dabd932de0e26b72eb4e12dfb1966b0d654ab349c5f0568"
+        },
+        {
+          "section": "Launch",
+          "kind": "bullet",
+          "text": "Performance Tuning",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 11,
+          "source_chunk_sha256": "2d02fabe36f2dcc3173ef4aa2f0ab995f161c2cc238bed387837fe2b31baf0fc",
+          "quote_sha256": "3850c9423c64244df3df379eb28f5b783962882a29a8fef33cfe4b9d127b5c4d"
+        },
+        {
+          "section": "Launch",
+          "kind": "bullet",
+          "text": "Knowledge Transfer",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 11,
+          "source_chunk_sha256": "2d02fabe36f2dcc3173ef4aa2f0ab995f161c2cc238bed387837fe2b31baf0fc",
+          "quote_sha256": "58d85fb56511d93439f4373d46e1cde793c24b4d2577a230b8e4a78373118c07"
+        },
+        {
+          "section": "Launch",
+          "kind": "bullet",
+          "text": "Documentation",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 11,
+          "source_chunk_sha256": "2d02fabe36f2dcc3173ef4aa2f0ab995f161c2cc238bed387837fe2b31baf0fc",
+          "quote_sha256": "c205924de0fe636ccdde4ed616fef66f75b78e98b03620637965c033fd161141"
+        },
+        {
+          "section": "Scale",
+          "kind": "bullet",
+          "text": "Feature Expansion",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 12,
+          "source_chunk_sha256": "c3f1250214ab69eff12548e0a433c93f6a365cb76ce11989323743e2f49aa6c6",
+          "quote_sha256": "bb3a71fe64593b7a76737991b505d1fc2240fd696381b8904b8dbe86f796b3ee"
+        },
+        {
+          "section": "Scale",
+          "kind": "bullet",
+          "text": "Infrastructure Scaling",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 12,
+          "source_chunk_sha256": "c3f1250214ab69eff12548e0a433c93f6a365cb76ce11989323743e2f49aa6c6",
+          "quote_sha256": "8fbd09b20f8e04593d50032019f6c19928b0304646eda59d25bc25e97375da2f"
+        },
+        {
+          "section": "Scale",
+          "kind": "bullet",
+          "text": "Production Support",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 12,
+          "source_chunk_sha256": "c3f1250214ab69eff12548e0a433c93f6a365cb76ce11989323743e2f49aa6c6",
+          "quote_sha256": "3d448f9b9551b907f9847c77af1243058be7d30ad4989661bf63c4e3afc20b15"
+        },
+        {
+          "section": "Scale",
+          "kind": "bullet",
+          "text": "AI/ML Optimization",
+          "source_url": "https://www.evolutyz.com/",
+          "source_version": "previous",
+          "source_document_id": "6eb0f3dd-2b13-47c5-8a65-fcbba1ce7c59",
+          "source_chunk_index": 12,
+          "source_chunk_sha256": "c3f1250214ab69eff12548e0a433c93f6a365cb76ce11989323743e2f49aa6c6",
+          "quote_sha256": "0b838900178d89a5698886b663806dd64b4634dfba0b697e274ae19e626b9422"
+        }
+      ]
+    },
+    {
+      "title": "Industries Evolutyz serves",
+      "file": "industries.md",
+      "document_category": "INDUSTRY_INFORMATION",
+      "source_url": "https://www.evolutyz.com/industries/automotive",
+      "file_sha256": "e8593e8ecc6b6c9f30a8dfdb7ce0129f77c8f83dd0373e6de0e2d5b0ab177f1e",
+      "passages": [
+        {
+          "section": "Automotive",
+          "kind": "text",
+          "text": "From dealership networks to connected vehicles, we help automotive leaders modernize their technology stack, unlock data-driven insights, and deliver seamless customer experiences.",
+          "source_url": "https://www.evolutyz.com/industries/automotive",
+          "source_version": "current",
+          "source_document_id": "5f2b4902-72a6-4717-a14f-76bf2df4232b",
+          "source_chunk_index": 0,
+          "source_chunk_sha256": "9a923c948cf33d7ee364c9b5fd1f0fab8ffb6522130d91272b191cb8b7b317e5",
+          "quote_sha256": "a34145c9d8e7fa4ec916355c4aa64326bb9c183e223e7e83c83e0141ae59021e"
+        },
+        {
+          "section": "Education",
+          "kind": "text",
+          "text": "From higher education to career training, we help education leaders modernize their technology infrastructure, enhance student experiences, and leverage data to improve outcomes.",
+          "source_url": "https://www.evolutyz.com/industries/education",
+          "source_version": "current",
+          "source_document_id": "1221ad88-8054-45b1-b5db-5b163cab1970",
+          "source_chunk_index": 0,
+          "source_chunk_sha256": "eb818da08fc649f5138973d5c5f3400a6964ea46e92f193e0e44796d7fa4d5e1",
+          "quote_sha256": "27f44759e77717f1f4b88a9088d16a56c1da6f3f51b95d14d08e70c78c29d851"
+        },
+        {
+          "section": "Financial services",
+          "kind": "text",
+          "text": "From global payment networks to insurance modernization, we help financial services leaders build secure, scalable platforms that meet the highest standards of reliability and compliance.",
+          "source_url": "https://www.evolutyz.com/industries/financial-services",
+          "source_version": "current",
+          "source_document_id": "9f6d048d-eb0d-4e8b-9e19-4c5d8b5126bb",
+          "source_chunk_index": 0,
+          "source_chunk_sha256": "950459686ad1575ec24f6e8aab9e515b8c31845733f53745c772f7f3f8a77190",
+          "quote_sha256": "a89d575c7b0d5010e8ed1cf3e6f2ed5cf8e8346714821cf8d2683cc7281fb6bd"
+        },
+        {
+          "section": "Quick service restaurants (QSR)",
+          "kind": "text",
+          "text": "From order management to quality assurance, we help QSR leaders build the technology that powers millions of transactions daily.",
+          "source_url": "https://www.evolutyz.com/industries/qsr",
+          "source_version": "current",
+          "source_document_id": "41e465e2-c253-4f06-8c3f-08b9dec1fb40",
+          "source_chunk_index": 0,
+          "source_chunk_sha256": "9e8e0e12f515cc2789b29ae01e3a97084896aa08aece6b2ba9c82faec8ae0b5b",
+          "quote_sha256": "736ef2d478072d7c204621cb8ac8038113be62f9e1d29ac996de5271edbc83c8"
+        },
+        {
+          "section": "Retail and CPG",
+          "kind": "text",
+          "text": "From customer loyalty to supply chain optimization, we help retail and CPG leaders harness data and AI to deliver personalized experiences at scale.",
+          "source_url": "https://www.evolutyz.com/industries/retail-cpg",
+          "source_version": "current",
+          "source_document_id": "e38e7be4-af87-4130-a85b-f916df0be200",
+          "source_chunk_index": 0,
+          "source_chunk_sha256": "c7ee09d8e0a7016182eeb36023ad3443a55901be111369d23e107f4b89010003",
+          "quote_sha256": "a0a79c559c8bae3b63011164b8782679f2118de284f5f73f0b68ed8b86c748be"
+        }
+      ]
+    }
+  ]
+}
