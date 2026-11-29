@@ -41,7 +41,7 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onClose }: { collapse
   const openFeedback = useFeedback();
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
   const slim = collapsed && !mobileOpen;
-  const role = identity.roles.includes("admin") && !identity.roles.includes("content_editor") && !identity.roles.includes("content_reviewer") ? "Administrator" : identity.roles.includes("content_reviewer") && identity.roles.includes("content_editor") ? "Editor · Reviewer" : identity.roles.includes("content_reviewer") ? "Reviewer" : identity.roles.includes("content_editor") ? "Editor" : "No role";
+  const role = process.env.NEXT_PUBLIC_AUTH_MODE === "session" ? (identity.roles.includes("admin") ? "Workspace owner" : "Guest collaborator") : (identity.roles.includes("content_reviewer") && identity.roles.includes("content_editor") ? "Editor · Reviewer" : identity.roles.includes("content_reviewer") ? "Reviewer" : identity.roles.includes("content_editor") ? "Editor" : "No role");
 
   return (
     <>

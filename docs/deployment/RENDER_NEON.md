@@ -181,7 +181,7 @@ per 15 minutes still applies, so nobody can be locked out by strangers). After s
 `https://<service>/api/v1/admin/client-info` in the browser, compare `x_forwarded_for` with your own public address (search "what is my IP"), and set `TRUSTED_XFF_INDEX`
 to the position **from the right** of your address (usually `1` or `2`). Then `client_ip_used_for_rate_limits` must equal your address.
 
-## 6. First administrator
+## 6. Your owner account
 
 From your computer (this uses the restricted `evolutyz_app` credentials, nothing more):
 
@@ -193,11 +193,9 @@ export PUBLIC_BASE_URL='https://<service>.onrender.com'
 python -m app.auth.bootstrap --email you@evolutyz.com --name "Your Name" --invite
 ```
 
-It prints a one-time link (`…/invite#t=…`). Open it, choose a password (12+ characters), and you are signed in as administrator. The
-script refuses to run again once an active administrator exists. (Without `--invite` it asks for a password with a hidden prompt.)
-
-An administrator can invite and manage people but **cannot review content** unless also given a reviewer role. This is deliberate
-(separation of duties), so give yourself `content_reviewer` too only if you are not the person who writes drafts.
+It prints a one-time link (`…/invite#t=…`). Open it, choose a password (12+ characters), and you are signed in as the **Workspace owner**. The owner account is
+created with the access it needs to use the product normally: it manages sharing and settings **and** can write and review content (a person still cannot review
+their own draft: that safeguard is in the database). The script refuses to run again once an owner exists. (Without `--invite` it asks for a password with a hidden prompt.)
 
 ## 7. Evaluation knowledge (public sample information only)
 
@@ -231,28 +229,21 @@ time and the change applies immediately.
 
 The hosted build runs with `EVALUATION_ONLY=true`, so it cannot generate from any other scope even if one existed.
 
-## 8. Invite the marketing team (private links, no passwords)
+## 8. Share the workspace with marketing colleagues (private links, no passwords)
 
-Sign in as administrator → profile menu → **Manage access** → **Invite someone**: e-mail, name, roles (`content_editor` to write drafts,
-`content_reviewer` to give review feedback; avoid both for the same person if you want strict separation), then **Create private link**.
-The link looks like `https://<service>/access#t=…`. It is shown **once**: send it to that person privately (e-mail, chat). They open it, see
-"Welcome, <name>" and press **Continue**: no form, no password. Details worth knowing:
+Click **Share** at the top of any page → enter **Name** and **Email address** → **Create private link**. The person gets "Guest collaborator" access: they can create,
+refine, review and export content, explore the Company Brain and send feedback; they cannot manage access. The link looks like `https://<service>/access#t=…`. It is
+shown **once**: send it to that person privately. They open it, see "Welcome, <name>" and press **Continue**: no form, no password.
 
-* **Single use, expiring, revocable.** The link works once and expires after 72 hours. Revoke an unused one from the Open invitations list.
-* **Scanner-safe.** Opening the page (what an e-mail scanner or link preview does) never uses the link up; only pressing **Continue** does.
-  The token also lives in the URL fragment, so it is never sent to a server or written to a log by the page load.
-* **Individual identity.** Every link creates (or re-enters) one named person; roles are fixed by you and cannot be changed by them.
-* **Staying signed in.** Sessions last 14 days of inactivity and at most 30 days (`SESSION_IDLE_MINUTES`, `SESSION_ABSOLUTE_HOURS`).
-  When one ends, the person sees "ask for a new link": use **Access link** next to their name for a fresh single-use link (older unused ones stop working).
-* **Passwords are optional.** Tick *Let them choose a password instead* for a classic invitation. Your own administrator account keeps its password.
-* **Other controls** (same screen): revoke access, force sign-out everywhere, change roles (the person is signed out so the change applies at next sign-in),
-  password-reset link for password users. People cannot change their own roles, and neither can you for yourself (ask another administrator).
-* **Feedback.** Reviewers can flag missing or wrong information from the Company Brain ("Flag something") and from the Feedback button. The notes
-  appear at the bottom of **Manage access → Feedback from reviewers**.
+* **Who has access** (in the same dialog): see everyone, **Renew** (a new private link when their session ended; older unused ones stop working) or **Revoke** access (and **Restore** it later).
+* **Single use, expiring, revocable, scanner-safe.** Links work once and expire after 72 hours. Opening the page (what an e-mail scanner does) never uses the link up; only pressing Continue does.
+* **Staying signed in.** Sessions last 14 days of inactivity and at most 30 days.
+* **Guest feedback** appears in your account menu → **Owner settings** → *Feedback from reviewers*. There you also find the evaluation knowledge, a read-only view of the **usage limits**, and
+  (under *Advanced*) per-person roles, reset links and sign-out controls.
+* **Usage limits** (defaults: 2 articles per person per day, 3 images per article, 3 rewrites and 4 extra images a day; shared monthly budgets 60 / 60 / 150) are service settings:
+  change the `QUOTA_*` variables in Render → Environment (Appendix) and redeploy. The hard spending caps live in your Anthropic and OpenAI consoles.
 
-Each reviewer sees a slim notice: *"Early Access — Marketing Review. Generated content is intended for evaluation and requires approval
-before publication."* Default limits per person: **2 articles per day**, **3 images per article**, 3 rewrites and 4 extra image generations
-per day; shared monthly budgets: 60 articles, 60 rewrites, 150 image calls. Change them with the `QUOTA_*` variables (Appendix).
+The slim notice at the top of every page reads: *"Early access. Generated content and proposed company knowledge are for evaluation and need review before publication."*
 
 ### 8.1 Before you invite anyone: the real-provider smoke test (two small paid calls, run by you, once)
 

@@ -39,7 +39,7 @@ export default function AccessPage() {
   if (state === "invalid") {
     const e = error as AuthError | null;
     return <AuthLayout title="This link has already been used or has expired" subtitle={e && e.status === 429 ? e.message : "Private links work once. Ask your Evolutyz contact for a fresh one and you’ll be in within seconds."}>
-      <a href="/login" className="text-sm font-medium text-accent hover:underline">Administrator sign-in</a></AuthLayout>;
+      <a href="/login" className="text-sm font-medium text-accent hover:underline">Owner sign-in</a></AuthLayout>;
   }
   return (
     <AuthLayout title={`${who?.returning ? "Welcome back" : "Welcome"}, ${who?.name}`}

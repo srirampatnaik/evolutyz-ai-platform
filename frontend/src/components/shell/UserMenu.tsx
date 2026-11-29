@@ -4,9 +4,9 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, LogOut, MessageSquareText, Settings2 } from "lucide-react";
 import { useFeedback } from "@/components/shell/Feedback";
+import { accessLabel } from "@/lib/session";
 import { useAuth } from "@/components/auth/AuthProvider";
 
-const LABEL: Record<string, string> = { admin: "Administrator", content_editor: "Editor", content_reviewer: "Reviewer", knowledge_editor: "Knowledge editor", knowledge_reviewer: "Knowledge reviewer", brand_editor: "Brand editor", brand_reviewer: "Brand reviewer" };
 
 export function UserMenu() {
   const { user, signOut } = useAuth();
@@ -35,9 +35,9 @@ export function UserMenu() {
           <div className="px-3 py-2">
             <p className="truncate text-sm font-semibold text-ink">{user.display_name}</p>
             <p className="truncate text-xs text-ink-3">{user.email}</p>
-            <p className="mt-1.5 text-[11px] text-ink-3">{user.roles.map((r) => LABEL[r] || r).join(" · ") || "No role"}</p>
+            <p className="mt-1.5 text-[11px] text-ink-3">{accessLabel(user)}</p>
           </div>
-          {user.roles.includes("admin") && <Link role="menuitem" href="/admin" onClick={() => setOpen(false)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-2 hover:bg-subtle hover:text-ink"><Settings2 className="h-4 w-4" />Manage access</Link>}
+          {user.roles.includes("admin") && <Link role="menuitem" href="/admin" onClick={() => setOpen(false)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-2 hover:bg-subtle hover:text-ink"><Settings2 className="h-4 w-4" />Owner settings</Link>}
           <button role="menuitem" onClick={() => { setOpen(false); openFeedback(); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-2 hover:bg-subtle hover:text-ink"><MessageSquareText className="h-4 w-4" />Share feedback</button>
           <button role="menuitem" onClick={() => { setOpen(false); void signOut(); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-2 hover:bg-subtle hover:text-ink"><LogOut className="h-4 w-4" />Sign out</button>
         </div>

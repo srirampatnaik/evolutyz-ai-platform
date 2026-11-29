@@ -30,6 +30,8 @@ from app.models.auth import AuthEvent, AuthToken, FeedbackNote, TokenPurpose, Us
 
 _EMAIL = re.compile(r"^[a-z0-9._%+\-]{1,64}@[a-z0-9\-]+(\.[a-z0-9\-]+)+$")
 LOGIN_FAILED = "The e-mail address or password is not correct."
+# The workspace OWNER: manages access and can also write and review (a person cannot review their OWN draft: that safeguard is in the database).
+OWNER_ROLES = sorted([Role.ADMIN.value, Role.CONTENT_EDITOR.value, Role.CONTENT_REVIEWER.value])
 NO_PASSWORD = "!no-password"      # stored for passwordless accounts: never verifies (see passwords.verify_password)
 
 
@@ -473,7 +475,7 @@ async def create_first_admin(db: AsyncSession, email: str, password: str, displa
         raise ConflictError("An administrator already exists. Use the admin screen to invite more users.")
     passwords.validate_password(password, email)
     user = User(id=uuid.uuid4(), email=email, display_name=display_name.strip()[:120] or email, password_hash=await passwords.hash_password(password),
-                roles=[Role.ADMIN.value], is_active=True, password_changed_at=_now())
+                roles=OWNER_ROLES, is_active=True, password_changed_at=_now())
     db.add(user)
     try:
         await audit(db, "bootstrap", "FIRST_ADMIN_CREATED", email)

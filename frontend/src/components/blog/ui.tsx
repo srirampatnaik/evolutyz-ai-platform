@@ -73,9 +73,9 @@ export function Elapsed({ label }: { label: string }) {
 const ERROR_HINT: Record<string, string> = {
   QUOTA_EXCEEDED: "Limits keep the Early Access review within its budget. Nothing was started or charged.",
   TOO_MANY_ATTEMPTS: "Please wait a few minutes before trying again.",
-  LLM_AUTH_FAILED: "Administrator action needed.",
-  LLM_NOT_CONFIGURED: "Administrator action needed.",
-  AUTHENTICATION_REQUIRED: "Administrator action needed.",
+  LLM_AUTH_FAILED: "The workspace owner needs to fix this.",
+  LLM_NOT_CONFIGURED: "The workspace owner needs to fix this.",
+  AUTHENTICATION_REQUIRED: "The workspace owner needs to fix this.",
   NO_APPROVED_CONSTITUTION: "A brand reviewer needs to approve the Brand Constitution.",
   INSUFFICIENT_EVIDENCE: "Approve relevant knowledge for external marketing use, or broaden the topic.",
   LLM_RATE_LIMITED: "This usually clears within a minute.",
@@ -87,7 +87,7 @@ export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => v
   const e = error as ApiError;
   if (e.code === "FORBIDDEN") return (          // not a failure: this account simply has no content role. Calm, neutral, actionable.
     <div role="status" className="animate-fade-in rounded-xl border border-line bg-subtle px-4 py-3 text-sm text-ink-2"><Info className="mr-2 inline h-4 w-4 align-text-bottom text-ink-3" />
-      Your account does not include content access yet. Ask an administrator to add the <strong className="font-medium text-ink">Editor</strong> or <strong className="font-medium text-ink">Reviewer</strong> role.</div>);
+      Your account does not include content access yet. Ask the workspace owner to add the <strong className="font-medium text-ink">Editor</strong> or <strong className="font-medium text-ink">Reviewer</strong> role.</div>);
   const violations = (e.details as { violations?: { type: string; phrase?: string; claim?: string }[] } | undefined)?.violations;
   const hint = e.code ? ERROR_HINT[e.code] : undefined;
   return (

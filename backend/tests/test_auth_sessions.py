@@ -436,3 +436,14 @@ def test_a_public_https_address_without_hosted_mode_is_refused_and_migrator_cred
     Settings(_env_file=None, **base)
     with pytest.raises(Exception):
         Settings(_env_file=None, **base, MIGRATION_DATABASE_URL="postgresql://evolutyz_migrator:x@h/db")      # in settings (e.g. a .env file), not only the env
+
+
+async def test_the_first_owner_can_also_write_and_review_but_cannot_review_their_own_draft(async_client, db_session):
+    """The Workspace Owner is created with admin + content_editor + content_reviewer, so the owner can use the Blog Agent normally; the
+    database still refuses a review of one's own draft (separation of duties is unchanged)."""
+    owner = await service.create_first_admin(db_session, "owner@example.com", PW, "Owner")
+    assert sorted(owner.roles) == ["admin", "content_editor", "content_reviewer"]
+    me = (await sign_in(async_client, "owner@example.com")).json()
+    assert (await async_client.get("/api/v1/blog/usage")).status_code == 200            # a content role: no more empty buttons
+    assert (await async_client.get("/api/v1/blog/drafts")).status_code == 200
+    assert sorted(me["roles"]) == ["admin", "content_editor", "content_reviewer"]

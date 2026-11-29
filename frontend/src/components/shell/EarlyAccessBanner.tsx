@@ -19,7 +19,7 @@ export function EarlyAccessBanner() {
     <div ref={ref} role="status" aria-label="Early Access notice" title={BANNER_TEXT}
       className="sticky top-0 z-[60] flex items-center justify-center gap-2 border-b border-line bg-subtle px-4 py-1 text-center text-[11.5px] leading-snug text-ink-2">
       <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
-      <p className="truncate"><strong className="font-semibold text-ink">{lead}</strong><span className="hidden sm:inline"> · {rest}</span></p>
+      <p className="truncate"><strong className="font-semibold text-ink">{lead}.</strong><span className="hidden sm:inline"> {rest}</span></p>
     </div>
   );
 }

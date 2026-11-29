@@ -26,9 +26,9 @@ async def _run(args: argparse.Namespace) -> int:
                 if not args.allow_additional and await service._active_admin_count(db) > 0:
                     print("An administrator already exists. Use the admin screen (or --allow-additional).", file=sys.stderr)
                     return 2
-                tok, raw = await service.create_invite(db, Principal("bootstrap", frozenset({Role.ADMIN})), args.email, args.name, [Role.ADMIN.value])
+                tok, raw = await service.create_invite(db, Principal("bootstrap", frozenset({Role.ADMIN})), args.email, args.name, service.OWNER_ROLES)
                 base = (settings.PUBLIC_BASE_URL or "").rstrip("/")
-                print(f"One-time administrator invitation for {tok.email} (valid {settings.INVITE_TTL_HOURS} hours, works once):")
+                print(f"One-time owner invitation for {tok.email} (valid {settings.INVITE_TTL_HOURS} hours, works once):")
                 print(f"{base}/invite#t={raw}")
                 if not base:
                     print("(PUBLIC_BASE_URL is not set: put your site address before '/invite'.)", file=sys.stderr)
@@ -38,7 +38,7 @@ async def _run(args: argparse.Namespace) -> int:
                 print("The passwords do not match.", file=sys.stderr)
                 return 2
             user = await service.create_first_admin(db, args.email, password, args.name or args.email, allow_additional=args.allow_additional)
-            print(f"Administrator created: {user.email}")
+            print(f"Owner account created: {user.email}")
             return 0
         except EvolutyzBaseException as exc:
             print(f"Not created: {exc.message}", file=sys.stderr)

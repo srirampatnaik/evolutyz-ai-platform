@@ -47,7 +47,7 @@ export default function InvitePage() {
   }
   return (
     <AuthLayout title="Create your account" subtitle={<>You’ve been invited as <strong className="font-semibold text-ink">{info?.email}</strong>. Choose a password to finish.</>}
-      footer="Your access level was set by the administrator who invited you.">
+      footer="Your access was set by the person who invited you.">
       <form onSubmit={submit} noValidate>
         <FormError error={error} />
         <Field label="Your name" htmlFor="name"><input id="name" className={input} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} /></Field>

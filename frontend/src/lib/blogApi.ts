@@ -79,8 +79,8 @@ export class ApiError extends Error {
 }
 
 const FRIENDLY: Record<string, string> = {
-  LLM_NOT_CONFIGURED: "The writing model is not configured yet (the API key is missing). Ask the administrator to add it, then try again.",
-  LLM_AUTH_FAILED: "The AI provider rejected the API key, or the account may not use this model. Nothing was written. Ask the administrator to check the key.",
+  LLM_NOT_CONFIGURED: "The writing model is not configured yet (the API key is missing). Ask the workspace owner to add it, then try again.",
+  LLM_AUTH_FAILED: "The AI provider rejected the API key, or the account may not use this model. Nothing was written. Ask the workspace owner to check the key.",
   LLM_RATE_LIMITED: "The AI provider is limiting requests right now. Wait a moment and try again.",
   LLM_TIMEOUT: "The AI provider took too long to answer. Nothing was saved. Try again.",
   LLM_PROVIDER_ERROR: "The AI provider could not complete the request (it may be overloaded, or the model name is wrong). Nothing was saved. Try again shortly.",
@@ -115,7 +115,7 @@ const FRIENDLY: Record<string, string> = {
   CSRF_FAILED: "Your session security token is out of date. Reload the page and try again.",
   BAD_ORIGIN: "This request was blocked because it did not come from this site.",
   EVALUATION_DRAFT_NOT_APPROVABLE: "Evaluation drafts cannot be approved for publication. Give feedback or reject, then rewrite.",
-  NO_EVALUATION_CONSTITUTION: "No proposed Brand Constitution has been authorized for evaluation yet. An administrator must do that first.",
+  NO_EVALUATION_CONSTITUTION: "No proposed Brand Constitution has been authorized for evaluation yet. The workspace owner must do that first.",
   SCOPE_NOT_ALLOWED: "This environment only works with the evaluation knowledge set.",
   CONFLICT: "This draft is no longer open for that action.",
   NETWORK: "Cannot reach the Evolutyz backend. Check that the demo API is running, then try again.",

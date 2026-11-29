@@ -69,7 +69,7 @@ export function EvaluationBrain() {
 
       <ErrorBox error={error} />
       {!data && !error && <div className="mt-8 space-y-4"><Skeleton className="h-40" /><Skeleton className="h-40" /></div>}
-      {data && !data.constitution && <div className={`${card} mt-8 p-6 text-sm text-ink-2`}>No proposed brand profile has been authorized for this review yet. Your administrator will add it shortly.</div>}
+      {data && !data.constitution && <div className={`${card} mt-8 p-6 text-sm text-ink-2`}>No proposed brand profile has been authorized for this review yet. The workspace owner will add it shortly.</div>}
       {data?.constitution && (
         <div className="mt-8 space-y-5">
           <Section id="identity" icon={Briefcase} title="Who we are" hint="Company identity and positioning">

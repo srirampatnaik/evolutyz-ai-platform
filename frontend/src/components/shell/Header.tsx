@@ -6,14 +6,21 @@ import { usePathname } from "next/navigation";
 import { ChevronRight, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { DevPanel } from "@/components/shell/DevPanel";
 import { UserMenu } from "@/components/shell/UserMenu";
+import { ShareDialog } from "@/components/shell/ShareDialog";
+import { useAuth } from "@/components/auth/AuthProvider";
+import { isOwner } from "@/lib/session";
+import { Share2 } from "lucide-react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { ShellContext } from "@/components/shell/ShellContext";
 
-const LABELS: Record<string, string> = { blog: "Blog Writer", library: "My content", brain: "Company Brain", admin: "People & access", agents: "AI agents" };
+const LABELS: Record<string, string> = { blog: "Blog Writer", library: "My content", brain: "Company Brain", admin: "Workspace settings", agents: "AI agents" };
 
 export function Header({ onMenu, collapsed, onToggle }: { onMenu: () => void; collapsed: boolean; onToggle: () => void }) {
   const pathname = usePathname();
   const { crumbTitle } = useContext(ShellContext);
+  const { user } = useAuth();
+  const [sharing, setSharing] = React.useState(false);
   const parts = pathname.split("/").filter(Boolean);
   const crumbs: { label: string; href?: string }[] = [];
   if (parts.length === 0) crumbs.push({ label: "Home" });
@@ -37,7 +44,11 @@ export function Header({ onMenu, collapsed, onToggle }: { onMenu: () => void; co
           </ol>
         </nav>
       </div>
-      {process.env.NEXT_PUBLIC_AUTH_MODE === "session" ? <UserMenu /> : <DevPanel />}
+      <div className="flex shrink-0 items-center gap-1.5">
+        {process.env.NEXT_PUBLIC_AUTH_MODE === "session" && isOwner(user) && <button onClick={() => setSharing(true)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-ink transition-colors hover:bg-subtle"><Share2 className="h-3.5 w-3.5" />Share</button>}
+        {process.env.NEXT_PUBLIC_AUTH_MODE === "session" ? <UserMenu /> : <DevPanel />}
+      </div>
+      {sharing && createPortal(<ShareDialog onClose={() => setSharing(false)} />, document.body)}   {/* portal: the header's backdrop blur would otherwise trap a fixed overlay inside the header bar */}
     </header>
   );
 }

@@ -5,8 +5,8 @@
 // In "dev" mode (local development only) nothing here is used.
 
 export const AUTH_MODE: "session" | "dev" = process.env.NEXT_PUBLIC_AUTH_MODE === "session" ? "session" : "dev";
-export const BANNER_TEXT = "Early Access — Marketing Review. Generated content is intended for evaluation and requires approval before publication.";
-export const BANNER_SHORT = "Early Access · Marketing Review";
+export const BANNER_TEXT = "Early access. Generated content and proposed company knowledge are for evaluation and need review before publication.";
+export const BANNER_SHORT = "Early access";
 
 export type AppRole = "admin" | "content_editor" | "content_reviewer" | "knowledge_editor" | "knowledge_reviewer" | "brand_editor" | "brand_reviewer";
 export interface SessionUser {
@@ -94,3 +94,9 @@ export function tokenFromHash(): string {
 export function scrubHash(): void {
   try { window.history.replaceState(null, "", window.location.pathname + window.location.search); } catch { /* ignore */ }
 }
+
+/** The two access concepts shown to people. Underneath, the full role system is unchanged. */
+export const isOwner = (u: { roles: string[] } | null | undefined): boolean => !!u && u.roles.includes("admin");
+export const accessLabel = (u: { roles: string[] } | null | undefined): string => (isOwner(u) ? "Workspace owner" : "Guest collaborator");
+/** What a guest gets: write, refine, review (someone else's draft) and export. They can never manage access. */
+export const GUEST_ROLES: AppRole[] = ["content_editor", "content_reviewer"];

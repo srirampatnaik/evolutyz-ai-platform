@@ -2,11 +2,11 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy, FlaskConical, KeyRound, Link2, Loader2, MailPlus, MessageSquareText, ShieldCheck, UserX, UserCheck, LogOut, X } from "lucide-react";
+import { Check, Copy, FlaskConical, Gauge, KeyRound, Link2, MessageSquareText, ShieldCheck, UserX, UserCheck, LogOut, X } from "lucide-react";
 import { useAuth } from "@/components/auth/AuthProvider";
-import { Field } from "@/components/auth/AuthLayout";
+import { blogApi, Usage } from "@/lib/blogApi";
 import { Notice, Pill, Spinner, btnGhost, btnPrimary, btnSecondary, btnSm, card, eyebrow, input } from "@/components/blog/ui";
-import { AdminUser, AppRole, AuthError, EvalCandidates, FeedbackNote, Invite, LinkIssued, RoleInfo, authApi } from "@/lib/session";
+import { AdminUser, AppRole, AuthError, EvalCandidates, FeedbackNote, LinkIssued, RoleInfo, authApi } from "@/lib/session";
 
 const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Never");
 const roleLabel = (r: string) => r.replace(/_/g, " ");
@@ -80,25 +80,38 @@ function EvaluationSet({ onError }: { onError: (m: string) => void }) {
   );
 }
 
+
+/** Read-only view of the usage limits and what has been used. The limits themselves are service settings (QUOTA_* in Render); nothing here changes spend. */
+function UsageLimits() {
+  const [u, setU] = useState<Usage | null>(null);
+  useEffect(() => { blogApi.usage().then(setU).catch(() => setU(null)); }, []);
+  if (!u) return null;
+  const row = (label: string, r: { limit: number | null; used: number }) => <div key={label} className="flex items-center justify-between text-sm"><span className="text-ink-2">{label}</span><span className="font-medium text-ink">{r.used}{r.limit === null ? "" : ` of ${r.limit}`}</span></div>;
+  return (
+    <section className={`${card} p-5`} aria-labelledby="usage-h">
+      <h2 id="usage-h" className="flex items-center gap-2 text-base font-semibold text-ink"><Gauge className="h-4 w-4 text-accent" />Usage limits</h2>
+      <p className="mt-1 text-xs text-ink-2">Each person: {u.user_daily.jobs.limit ?? "unlimited"} articles, {u.user_daily.rewrites.limit ?? "unlimited"} rewrites and {u.user_daily.image_retries.limit ?? "unlimited"} extra images a day; up to {u.max_images_per_article} images per article. They reset at midnight UTC.</p>
+      <div className="mt-3 space-y-1.5 border-t border-line pt-3"><p className="text-[11px] font-semibold uppercase tracking-wide text-ink-3">Shared budget this month</p>
+        {row("Articles", u.global_monthly.jobs)}{row("Rewrites", u.global_monthly.rewrites)}{row("Image generations", u.global_monthly.image_calls)}</div>
+      <p className="mt-3 text-xs text-ink-3">To change a limit, edit the matching QUOTA_ setting in the service environment (see the deployment guide) and redeploy. Your provider consoles hold the hard spending caps.</p>
+    </section>
+  );
+}
+
 export default function AdminPage() {
   const router = useRouter();
   const { user, status } = useAuth();
   const [roles, setRoles] = useState<RoleInfo[]>([]);
   const [users, setUsers] = useState<AdminUser[] | null>(null);
-  const [invites, setInvites] = useState<Invite[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [issued, setIssued] = useState<{ link: LinkIssued; what: string } | null>(null);
-  const [email, setEmail] = useState("");
-  const [name, setName] = useState("");
-  const [newRoles, setNewRoles] = useState<AppRole[]>(["content_editor"]);
   const [busy, setBusy] = useState<string | null>(null);
-  const [usePassword, setUsePassword] = useState(false);
   const [notes, setNotes] = useState<FeedbackNote[] | null>(null);
   const [editing, setEditing] = useState<{ id: string; roles: AppRole[] } | null>(null);
 
   const isAdmin = !!user?.roles.includes("admin");
   const load = useCallback(async () => {
-    try { const [r, u, i, f] = await Promise.all([authApi.admin.roles(), authApi.admin.users(), authApi.admin.invites(), authApi.admin.feedback()]); setRoles(r.roles); setUsers(u); setInvites(i); setNotes(f); }
+    try { const [r, u, f] = await Promise.all([authApi.admin.roles(), authApi.admin.users(), authApi.admin.feedback()]); setRoles(r.roles); setUsers(u); setNotes(f); }
     catch (e) { setError((e as AuthError).message); }
   }, []);
   useEffect(() => { if (status === "authed" && isAdmin) void load(); }, [status, isAdmin, load]);
@@ -107,45 +120,17 @@ export default function AdminPage() {
   const run = async (key: string, fn: () => Promise<void>) => { setBusy(key); setError(null); try { await fn(); } catch (e) { setError((e as AuthError).message); } finally { setBusy(null); } };
 
   if (status === "loading") return <div className="p-8"><Spinner label="Loading…" /></div>;
-  if (!isAdmin) return <div className="mx-auto max-w-xl p-8"><Notice tone="warn">Only administrators can manage users.</Notice></div>;
+  if (!isAdmin) return <div className="mx-auto max-w-xl p-8"><Notice tone="warn">Only the workspace owner can open these settings.</Notice></div>;
 
   return (
     <div className="mx-auto max-w-5xl space-y-8 px-4 py-8 md:px-8">
       <div>
-        <p className={eyebrow}>Administration</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink">People &amp; access</h1>
-        <p className="mt-1 text-sm text-ink-2">Access is by invitation only. You choose each person’s roles; people cannot change their own. Administrators can manage accounts but cannot review content unless they are also given a reviewer role.</p>
+        <p className={eyebrow}>Owner settings</p>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink">Workspace settings</h1>
+        <p className="mt-1 text-sm text-ink-2">Private to you. To share the workspace with someone, use <strong className="font-medium text-ink">Share</strong> at the top of any page. Here you can read guest feedback, manage the evaluation knowledge, see usage limits and, if needed, adjust advanced access.</p>
       </div>
       {error && <div role="alert" className="rounded-lg border border-danger/25 bg-danger-soft p-3 text-sm font-medium text-danger">{error}</div>}
       {issued && <IssuedLink issued={issued.link} what={issued.what} onClose={() => setIssued(null)} />}
-
-      <section className={`${card} p-5`} aria-labelledby="invite-h">
-        <h2 id="invite-h" className="flex items-center gap-2 text-base font-semibold text-ink"><MailPlus className="h-4 w-4 text-accent" />Invite someone</h2>
-        <p className="mt-1 text-xs text-ink-2">They get a private one-time link: no password to create. Share it directly with them.</p>
-        <form className="mt-4 grid gap-5 md:grid-cols-2" onSubmit={(e) => { e.preventDefault(); void run("invite", async () => { const l = await authApi.admin.createInvite({ email: email.trim(), display_name: name.trim() || undefined, roles: newRoles, method: usePassword ? "password" : "link" }); setIssued({ link: l, what: usePassword ? "Invitation link created" : "Private access link created" }); setEmail(""); setName(""); await load(); }); }}>
-          <div>
-            <Field label="E-mail address" htmlFor="inv-email"><input id="inv-email" className={input} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-            <Field label="Name (optional)" htmlFor="inv-name"><input id="inv-name" className={input} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-            <label className="mb-3 flex items-center gap-2 text-xs text-ink-2"><input type="checkbox" className="accent-[rgb(var(--accent))]" checked={usePassword} onChange={(e) => setUsePassword(e.target.checked)} />Let them choose a password instead</label>
-            <button className={btnPrimary} disabled={busy === "invite" || !email || newRoles.length === 0}>{busy === "invite" && <Loader2 className="h-4 w-4 animate-spin" />}Create private link</button>
-          </div>
-          <div><p className="mb-1.5 text-xs font-medium text-ink-2">Roles</p><RolePicker roles={roles} value={newRoles} onChange={setNewRoles} idp="new" /></div>
-        </form>
-      </section>
-
-      <section aria-labelledby="open-h">
-        <h2 id="open-h" className="mb-3 text-base font-semibold text-ink">Open invitations</h2>
-        {!invites ? <Spinner label="Loading…" /> : invites.length === 0 ? <p className="text-sm text-ink-3">No open invitations.</p> : (
-          <ul className={`${card} divide-y divide-line`}>
-            {invites.map((i) => (
-              <li key={i.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                <div className="min-w-0"><p className="truncate text-sm font-medium text-ink">{i.email}</p><p className="text-xs text-ink-3">{i.purpose === "ACCESS" ? "Access link" : i.purpose === "LINK_INVITE" ? "Private link" : "Password invitation"} · {(i.roles || []).map(roleLabel).join(", ")} · expires {fmt(i.expires_at)} · by {i.created_by}</p></div>
-                <button className={`${btnGhost} ${btnSm}`} disabled={busy === i.id} onClick={() => void run(i.id, async () => { await authApi.admin.revokeInvite(i.id); await load(); })}>Revoke</button>
-              </li>))}
-          </ul>)}
-      </section>
-
-      <EvaluationSet onError={setError} />
 
       <section aria-labelledby="fb-h" className={`${card} p-5`}>
         <h2 id="fb-h" className="flex items-center gap-2 text-base font-semibold text-ink"><MessageSquareText className="h-4 w-4 text-accent" />Feedback from reviewers</h2>
@@ -154,8 +139,15 @@ export default function AdminPage() {
             <li key={n.id} className="py-3"><p className="text-sm text-ink">{n.message}</p><p className="mt-0.5 text-xs text-ink-3">{n.user_id}{n.context ? ` · ${n.context}` : ""}{n.page ? ` · ${n.page}` : ""} · {fmt(n.created_at)}</p></li>))}</ul>)}
       </section>
 
+      <EvaluationSet onError={setError} />
+
+      <UsageLimits />
+
+
+
       <section aria-labelledby="users-h">
-        <h2 id="users-h" className="mb-3 flex items-center gap-2 text-base font-semibold text-ink"><ShieldCheck className="h-4 w-4 text-accent" />Accounts</h2>
+        <h2 id="users-h" className="mb-1 flex items-center gap-2 text-base font-semibold text-ink"><ShieldCheck className="h-4 w-4 text-accent" />Advanced: accounts and roles</h2>
+        <p className="mb-3 text-xs text-ink-3">Most of the time Share is all you need. Roles and sign-out controls are here for exceptions.</p>
         {!users ? <Spinner label="Loading…" /> : (
           <ul className={`${card} divide-y divide-line`}>
             {users.map((u) => {
