@@ -2,233 +2,83 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  Brain,
-  Database,
-  PenTool,
-  CheckSquare,
-  BarChart3,
-  Server,
-  Zap,
-  ArrowRight,
-  RefreshCw,
-  CheckCircle2,
-  XCircle,
-} from "lucide-react";
-import { fetchBackendHealth } from "@/lib/api";
-import { HealthResponse } from "@/types/health";
+import { ArrowRight, Brain, FileText, MessageSquareText, Sparkles } from "lucide-react";
+import { DraftSummary, blogApi } from "@/lib/blogApi";
+import { useIdentity } from "@/components/blog/IdentityBar";
+import { useReadiness } from "@/components/blog/ReadinessBanner";
+import { UsageNote } from "@/components/blog/UsageNote";
+import { Pill, Skeleton, StatusBadge, btnPrimary, card } from "@/components/blog/ui";
+import { FEEDBACK_ENABLED, useFeedback } from "@/components/shell/Feedback";
+import { useAuth } from "@/components/auth/AuthProvider";
+import { relativeTime } from "@/lib/draftMeta";
+import { STARTERS } from "@/lib/starters";
 
-export default function Home() {
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [lastChecked, setLastChecked] = useState<string>("");
+const PLANNED = ["LinkedIn Writer", "Email Writer", "Newsletter Writer", "Case Study Writer"];
+const greeting = () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; };
 
-  const checkHealth = async () => {
-    setLoading(true);
-    const data = await fetchBackendHealth();
-    setHealth(data);
-    setLastChecked(new Date().toLocaleTimeString());
-    setLoading(false);
-  };
-
-  useEffect(() => {
-    checkHealth();
-  }, []);
-
-  const navigationSections = [
-    {
-      title: "Brain Dashboard",
-      description: "Manage Brand Constitution, core company voice, persona guidelines, and global tone boundaries.",
-      href: "/brain",
-      icon: Brain,
-      tag: "Shared Brain",
-      status: "Ready for Milestone 2",
-    },
-    {
-      title: "Knowledge Sources",
-      description: "Manage ingested company documentation, capability sheets, case studies, and hybrid RAG indexes.",
-      href: "/knowledge",
-      icon: Database,
-      tag: "Knowledge Base",
-      status: "Scheduled Milestone 3",
-    },
-    {
-      title: "Marketing Studio",
-      description: "Launch specialized marketing workflows: Blog Writing Agent, LinkedIn Post Agent, and Email Campaigns.",
-      href: "/marketing-studio",
-      icon: PenTool,
-      tag: "Initial Agent",
-      status: "Scheduled Milestone 7",
-    },
-    {
-      title: "Review Queue",
-      description: "Human-in-the-loop review station for inspecting, editing, approving, or rejecting agent-generated content.",
-      href: "/review-queue",
-      icon: CheckSquare,
-      tag: "Approval Gate",
-      status: "Scheduled Milestone 9",
-    },
-    {
-      title: "Analytics & Evals",
-      description: "Execution budgets, token consumption metrics, Langfuse tracing, and content quality evaluations.",
-      href: "/analytics",
-      icon: BarChart3,
-      tag: "Observability",
-      status: "Scheduled Milestone 10",
-    },
-  ];
+export default function HomePage() {
+  const identity = useIdentity();
+  const { user } = useAuth();
+  const { readiness } = useReadiness();
+  const openFeedback = useFeedback();
+  const [recent, setRecent] = useState<DraftSummary[] | null>(null);
+  const [hello, setHello] = useState("Welcome");
+  useEffect(() => { setHello(greeting()); }, []);
+  useEffect(() => { if (identity.userId) blogApi.list(undefined, 5).then(setRecent).catch(() => setRecent([])); }, [identity.userId, identity.roles.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+  const first = (user?.display_name || "").split(/\s+/)[0];
+  const canWrite = identity.roles.includes("content_editor");
+  const evaluation = !!readiness?.evaluation;
+  const sources = readiness?.evidence.approved_documents ?? 0;
 
   return (
-    <div className="max-w-6xl mx-auto space-y-8">
-      {/* Hero Banner */}
-      <div className="bg-white border border-slate-200 rounded-xl p-8 shadow-sm relative overflow-hidden">
-        <div className="relative z-10 max-w-2xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 mb-4">
-            <Zap className="w-3.5 h-3.5" /> Initial Foundation Established
-          </div>
-          <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight">
-            Evolutyz AI Marketing Platform
-          </h1>
-          <p className="mt-3 text-slate-600 leading-relaxed text-sm">
-            A centralized AI system built upon the <strong>Thin Agents, Fat Brain</strong> architecture.
-            The centralized Brain maintains shared brand constitution, multi-source knowledge, and feedback memory,
-            while the deterministic AI Harness strictly governs tool execution, permissions, and budgets.
-          </p>
+    <div className="mx-auto w-full max-w-4xl px-4 pb-20 pt-8 sm:px-6 sm:pt-14">
+      <section>
+        <h1 className="text-3xl font-semibold leading-tight tracking-tight text-ink sm:text-[2.25rem]">{hello}{first ? `, ${first}` : ""}.</h1>
+        <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-ink-2">What would you like to create? Every draft is written from what Evolutyz knows about itself, with sources you can check.</p>
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <Link href="/blog" className={`${btnPrimary} !px-5 !py-2.5`}><Sparkles className="h-4 w-4" />Create a blog article</Link>
+          <UsageNote />
         </div>
-      </div>
+        {!canWrite && identity.userId && <p className="mt-3 text-sm text-ink-3">Your account can review content but not write new drafts.</p>}
+      </section>
 
-      {/* Backend & Infrastructure Connectivity Card */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
-        <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-slate-100 text-slate-700">
-              <Server className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">Infrastructure & Backend Connection</h2>
-              <p className="text-xs text-slate-500">Live communication test with FastAPI backend health endpoint</p>
-            </div>
-          </div>
-          <button
-            onClick={checkHealth}
-            disabled={loading}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            Refresh
-          </button>
+      <section className="mt-10" aria-label="Ways to start">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-[0.08em] text-ink-3">Start from an idea</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {STARTERS.slice(0, 4).map((s, i) => (
+            <Link key={s.title} href={`/blog?starter=${i}`} className="group rounded-xl border border-line bg-surface px-4 py-3.5 transition-all hover:-translate-y-0.5 hover:border-line-strong hover:shadow-card">
+              <span className="block text-sm font-medium text-ink">{s.title}</span>
+              <span className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-ink-3">{s.topic}</span>
+            </Link>))}
         </div>
+      </section>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4">
-          {/* API Health */}
-          <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-600 mb-1">
-              <span>FastAPI Gateway</span>
-              {health?.status === "ok" ? (
-                <span className="flex items-center gap-1 text-emerald-600 font-bold">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Healthy
-                </span>
-              ) : health?.status === "degraded" ? (
-                <span className="flex items-center gap-1 text-amber-600 font-bold">
-                  Degraded
-                </span>
-              ) : (
-                <span className="flex items-center gap-1 text-rose-600 font-bold">
-                  <XCircle className="w-3.5 h-3.5" /> Offline
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-500">
-              Endpoint: <code className="text-[11px] bg-slate-200/60 px-1 py-0.5 rounded">/api/v1/health</code>
-            </p>
-          </div>
+      <section className="mt-10" aria-label="Recent work">
+        <div className="mb-3 flex items-center justify-between"><h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-3">Recent work</h2><Link href="/library" className="text-xs font-medium text-accent hover:underline">See all</Link></div>
+        {recent === null ? <div className="space-y-2">{[0, 1].map((i) => <Skeleton key={i} className="h-14" />)}</div>
+          : recent.length === 0 ? <p className="rounded-xl border border-dashed border-line-strong px-4 py-8 text-center text-sm text-ink-3">Nothing here yet. <Link href="/blog" className="font-medium text-accent hover:underline">Create your first article</Link> and it will appear here.</p>
+          : <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">{recent.map((d) => (
+              <li key={d.id}><Link href={`/blog/${d.id}`} className="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-subtle">
+                <span className="min-w-0"><span className="block truncate text-sm font-medium text-ink">{d.title}</span><span className="text-xs text-ink-3">{relativeTime(d.created_at)}{d.created_by !== identity.userId ? ` · ${d.created_by.split("@")[0]}` : ""}</span></span>
+                <span className="flex shrink-0 items-center gap-1.5">{d.is_evaluation && <Pill tone="neutral" className="hidden sm:inline-flex">Evaluation</Pill>}<StatusBadge status={d.status} /></span></Link></li>))}</ul>}
+      </section>
 
-          {/* Database & pgvector */}
-          <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-600 mb-1">
-              <span>PostgreSQL + pgvector</span>
-              {health?.database.status === "connected" ? (
-                <span className="flex items-center gap-1 text-emerald-600 font-bold">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Connected
-                </span>
-              ) : (
-                <span className="flex items-center gap-1 text-slate-500 font-medium">
-                  {health?.database.status || "Checking..."}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-500">
-              pgvector: {health?.database.pgvector_available ? "Enabled" : "Configured in Migration"}
-            </p>
-          </div>
-
-          {/* Redis & Celery */}
-          <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-600 mb-1">
-              <span>Redis Queue</span>
-              {health?.redis.status === "connected" ? (
-                <span className="flex items-center gap-1 text-emerald-600 font-bold">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Connected
-                </span>
-              ) : (
-                <span className="flex items-center gap-1 text-slate-500 font-medium">
-                  {health?.redis.status || "Checking..."}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-500">
-              Broker for Celery Workers & Task Distribution
-            </p>
+      <section className="mt-10 grid gap-4 md:grid-cols-5" aria-label="Agents and the Evolutyz Brain">
+        <div className={`${card} p-5 md:col-span-3`}>
+          <div className="flex items-center justify-between"><div className="flex items-center gap-2.5"><span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-soft text-accent"><FileText className="h-[18px] w-[18px]" /></span><h3 className="text-[15px] font-semibold text-ink">Blog Writer</h3></div><Pill tone="ok">Available</Pill></div>
+          <p className="mt-3 text-sm leading-relaxed text-ink-2">Turns an idea into a researched, cited article with images, ready to refine, review and export.</p>
+          <Link href="/blog" className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline">Open Blog Writer<ArrowRight className="h-3.5 w-3.5" /></Link>
+          <p className="mt-4 border-t border-line pt-3 text-xs text-ink-3">Planned: {PLANNED.join(" · ")}. <Link href="/agents" className="font-medium text-accent hover:underline">About agents</Link></p>
+        </div>
+        <div className={`${card} p-5 md:col-span-2`}>
+          <div className="flex items-center gap-2.5"><span className="flex h-9 w-9 items-center justify-center rounded-lg bg-subtle text-ink-2"><Brain className="h-[18px] w-[18px]" /></span><h3 className="text-[15px] font-semibold text-ink">Evolutyz Brain</h3></div>
+          <p className="mt-3 text-sm leading-relaxed text-ink-2">The shared knowledge behind every agent{evaluation ? ": for this review, a proposal built from the public website" : ""}.{readiness ? ` ${sources} source${sources === 1 ? "" : "s"} connected.` : ""}</p>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <Link href="/brain" className="text-sm font-medium text-accent hover:underline">Explore the Brain</Link>
+            {FEEDBACK_ENABLED && <button onClick={() => openFeedback({ context: "Home: Evolutyz Brain" })} className="inline-flex items-center gap-1 text-sm text-ink-2 hover:text-ink"><MessageSquareText className="h-3.5 w-3.5" />Something missing?</button>}
           </div>
         </div>
-
-        {lastChecked && (
-          <div className="text-[11px] text-slate-400 mt-3 text-right">
-            Last checked at {lastChecked}
-          </div>
-        )}
-      </div>
-
-      {/* Navigation Placeholders Grid */}
-      <div>
-        <h2 className="text-base font-bold text-slate-900 mb-4">Platform Workspaces</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {navigationSections.map((section) => {
-            const Icon = section.icon;
-            return (
-              <Link
-                key={section.title}
-                href={section.href}
-                className="group bg-white border border-slate-200 rounded-xl p-5 shadow-sm hover:border-indigo-400 hover:shadow-md transition-all flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="w-10 h-10 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white transition-colors">
-                      <Icon className="w-5 h-5" />
-                    </div>
-                    <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-600">
-                      {section.tag}
-                    </span>
-                  </div>
-                  <h3 className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 transition-colors">
-                    {section.title}
-                  </h3>
-                  <p className="mt-2 text-xs text-slate-600 leading-relaxed">
-                    {section.description}
-                  </p>
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                  <span className="text-slate-400 font-medium">{section.status}</span>
-                  <span className="text-indigo-600 font-semibold inline-flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
-                    Explore <ArrowRight className="w-3.5 h-3.5" />
-                  </span>
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-      </div>
+      </section>
     </div>
   );
 }

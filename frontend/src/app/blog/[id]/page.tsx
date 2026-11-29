@@ -1,330 +1,303 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { AlertTriangle, ArrowLeft, Check, Download, ImageIcon, Info, Pencil, RefreshCw, Save, ShieldAlert, X } from "lucide-react";
-import { Draft, ImageSuggestion, Readiness, WARNING_LABELS, blogApi, downloadBlob } from "@/lib/blogApi";
-import { IdentityBar, can, useIdentity } from "@/components/blog/IdentityBar";
-import { Markdown } from "@/components/blog/Markdown";
-import { ReadinessBanner, useReadiness } from "@/components/blog/ReadinessBanner";
-import { Elapsed, ErrorBox, Notice, Spinner, StatusBadge, btnPrimary, btnSecondary, input } from "@/components/blog/ui";
+import { useParams, useRouter } from "next/navigation";
+import { ArrowLeft, Check, Clock, Eye, EyeOff, FileText, Images, ListTree, Loader2, Pencil, Save, ScrollText, ShieldCheck, Wand2, X } from "lucide-react";
+import { Draft, Job, blogApi, jobActive, notifyDraftsChanged, slotRole, slotState } from "@/lib/blogApi";
+import { can, useIdentity } from "@/components/blog/IdentityBar";
+import { Markdown, stripTitle } from "@/components/blog/Markdown";
+import { useReadiness } from "@/components/blog/ReadinessBanner";
+import { ConfirmDialog, ErrorBox, Notice, Pill, Skeleton, StatusBadge, Tabs, btnGhost, btnPrimary, btnSecondary, btnSm, useElapsed, fmtElapsed } from "@/components/blog/ui";
+import { ExportMenu } from "@/components/studio/ExportMenu";
+import { EvidencePanel } from "@/components/studio/EvidencePanel";
+import { ImageFigure } from "@/components/studio/ImageFigure";
+import { ImagesPanel } from "@/components/studio/ImagesPanel";
+import { useSlotActions } from "@/components/studio/useSlots";
+import { useToast } from "@/components/shell/Toast";
+import { RefinePanel } from "@/components/studio/RefinePanel";
+import { ReviewPanel } from "@/components/studio/ReviewPanel";
+import { warningInfo } from "@/components/studio/labels";
+import { useCrumbTitle, useFocusMode } from "@/components/shell/ShellContext";
+import { invalidateDetail, readingMinutes, wordCount } from "@/lib/draftMeta";
+import { articleHeadings, effectiveHeading, normHeading } from "@/lib/headings";
+import { cn } from "@/lib/utils";
 
-export default function BlogDraftDetailPage() {
+type Tab = "refine" | "evidence" | "images" | "review";
+type History = { at: string; by: string; feedback: string; previous_title?: string; previous_body_markdown?: string };
+
+export default function WritingStudioPage() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
   const identity = useIdentity();
-  const { readiness, error: readinessError } = useReadiness();
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const { readiness } = useReadiness();
+  const [draft, setDraftRaw] = useState<Draft | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [tab, setTab] = useState<Tab>("refine");
+  const [activeLabel, setActiveLabel] = useState<string | null>(null);
+  const [regenBusy, setRegenBusy] = useState(false);
+  const [viewing, setViewing] = useState<number | null>(null);
+  const [job, setJob] = useState<Job | null>(null);
+  const [preview, setPreview] = useState(false); const [sheet, setSheet] = useState(false); const [focusIndex, setFocusIndex] = useState<number | null>(null);
+  const toast = useToast();
+  const prevStates = useRef<Record<string, string>>({});
 
+  // editing buffers
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState(""); const [body, setBody] = useState("");
+  const [saving, setSaving] = useState(false); const [saveError, setSaveError] = useState<unknown>(null); const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false); const [leaveTo, setLeaveTo] = useState<string | null>(null);
+
+  const setDraft = useCallback((d: Draft) => { invalidateDetail(d.id); setDraftRaw(d); notifyDraftsChanged(); }, []);
+  const actions = useSlotActions(id, setDraft);
   const load = useCallback(async () => {
     setError(null);
-    try { setDraft(await blogApi.get(id)); } catch (e) { setError(e); }
+    try { setDraftRaw(await blogApi.get(id)); } catch (e) { setError(e); }
   }, [id]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (identity.userId) void load(); }, [load, identity.userId, identity.roles.join(",")]);
+  useCrumbTitle(draft?.title);
+  useFocusMode(preview);
+  useEffect(() => { if (!preview) return; const k = (e: KeyboardEvent) => { if (e.key === "Escape") setPreview(false); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [preview]);
 
-  if (!draft) return (
-    <div className="max-w-5xl mx-auto space-y-4"><IdentityBar /><Link href="/blog" className="text-xs font-semibold text-slate-500">&larr; All drafts</Link>
-      {error ? <ErrorBox error={error} /> : <Spinner label="Loading draft..." />}</div>
-  );
+  // ---- real job / image state. Reading is free; nothing here can start a paid call.
+  const jobId = (draft?.generation_meta as { job_id?: string } | undefined)?.job_id;
+  const anyGenerating = !!draft?.image_suggestions.some((x) => slotState(x) === "generating" || slotState(x) === "queued");
+  const live = jobActive(job) || anyGenerating;
+  useEffect(() => { if (!jobId) return; let off = false; blogApi.getJob(jobId).then((j) => !off && setJob(j)).catch(() => {}); return () => { off = true; }; }, [jobId]);
+  useEffect(() => {
+    if (!live || !draft) return;
+    const t = setInterval(() => {
+      if (jobId) blogApi.getJob(jobId).then(setJob).catch(() => {});
+      blogApi.get(draft.id).then((d) => setDraftRaw(d)).catch(() => {});
+    }, 2000);
+    return () => clearInterval(t);
+  }, [live, jobId, draft?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {   // quiet notifications when an image finishes or fails
+    if (!draft) return;
+    const prev = prevStates.current; const next: Record<string, string> = {};
+    draft.image_suggestions.forEach((x, i) => {
+      const id = x.id ?? String(i); const st = slotState(x); next[id] = st;
+      if (prev[id] && prev[id] !== st) {
+        const name = slotRole(x, i) === "hero" ? "Header image" : "Illustration";
+        if (st === "ready") toast(`${name} is ready.`, "ok"); else if (st === "failed") toast(`${name} could not be created. Your article is safe.`, "warn"); else if (st === "uncertain") toast(`${name}: the outcome is unknown. Nothing was retried.`, "warn");
+      }
+    });
+    prevStates.current = next;
+  }, [draft, toast]);
 
-  const open = draft.status === "DRAFT";
-  const isEditor = can(identity, "content_editor");
-  const isReviewer = can(identity, "content_reviewer");
+  const hadTitle = !!draft && /^\s*#\s+/.test(draft.body_markdown);
+  const baseBody = useMemo(() => (draft ? (hadTitle ? stripTitle(draft.body_markdown).replace(/^\n+/, "") : draft.body_markdown) : ""), [draft, hadTitle]);
+  useEffect(() => { if (draft && !editing) { setTitle(draft.title); setBody(baseBody); } }, [draft, editing, baseBody]);
+  const dirty = editing && !!draft && (title !== draft.title || body !== baseBody);
 
-  return (
-    <div className="max-w-6xl mx-auto space-y-5">
-      <IdentityBar />
-      <Link href="/blog" className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900"><ArrowLeft className="w-3.5 h-3.5" /> All drafts</Link>
-      {open && readiness && !readiness.can_generate && <ReadinessBanner readiness={readiness} error={readinessError} />}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-3"><h1 className="break-words text-2xl font-bold text-slate-900">{draft.title}</h1><StatusBadge status={draft.status} /></div>
-          <p className="mt-1 text-sm text-slate-600">Topic: {draft.topic} &middot; Audience: {draft.audience} &middot; Requested by {draft.created_by} &middot; Constitution v{draft.constitution_version}</p>
-        </div>
-        <ExportButtons draft={draft} />
-      </div>
-      {!open && <Notice tone={draft.status === "APPROVED" ? "ok" : "warn"}>This draft is <strong>{draft.status.toLowerCase()}</strong>{draft.reviewer_id ? ` by ${draft.reviewer_id}` : ""}{draft.review_comment ? `: "${draft.review_comment}"` : ""}. It has <strong>not</strong> been published anywhere; this system never publishes.</Notice>}
-
-      <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
-        <div className="space-y-5">
-          <OutlinePanel draft={draft} />
-          <ArticlePanel draft={draft} canEdit={open && isEditor} onChange={setDraft} />
-          <SourcesPanel draft={draft} />
-          <ImagesPanel draft={draft} canEdit={open && isEditor} onChange={setDraft} readiness={readiness} />
-        </div>
-        <div className="space-y-5">
-          <WarningsPanel draft={draft} />
-          {open && <RegeneratePanel draft={draft} canUse={isEditor || isReviewer} onChange={setDraft} />}
-          {open && <ReviewPanel draft={draft} canReview={isReviewer} userId={identity.userId} onChange={setDraft} />}
-          <HistoryPanel draft={draft} />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-const card = "rounded-xl border border-slate-200 bg-white p-5 shadow-sm";
-const h2 = "text-sm font-bold uppercase tracking-wide text-slate-500 mb-3";
-
-function ExportButtons({ draft }: { draft: Draft }) {
-  const [error, setError] = useState<unknown>(null);
-  const go = async (format: "markdown" | "html") => {
-    setError(null);
-    try { downloadBlob(await blogApi.fetchBlob(`/drafts/${draft.id}/export?format=${format}`), `blog-draft-${draft.id.slice(0, 8)}.${format === "html" ? "html" : "md"}`); }
-    catch (e) { setError(e); }
-  };
-  return (
-    <div className="space-y-2">
-      <div className="flex gap-2">
-        <button className={btnSecondary} onClick={() => void go("markdown")}><Download className="w-4 h-4" /> Markdown</button>
-        <button className={btnSecondary} onClick={() => void go("html")}><Download className="w-4 h-4" /> HTML</button>
-      </div>
-      <ErrorBox error={error} />
-    </div>
-  );
-}
-
-function OutlinePanel({ draft }: { draft: Draft }) {
-  if (!draft.outline || draft.outline.length === 0) return null;
-  return (
-    <details className={card} aria-label="Outline">
-      <summary className="cursor-pointer text-sm font-bold uppercase tracking-wide text-slate-500">Outline ({draft.outline.length} sections)</summary>
-      <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-slate-800">
-        {draft.outline.map((o, i) => (
-          <li key={i}><span className="font-semibold">{o.heading}</span>
-            {o.points && o.points.length > 0 && <ul className="mt-0.5 list-disc pl-5 text-slate-600">{o.points.map((p, j) => <li key={j}>{p}</li>)}</ul>}</li>
-        ))}
-      </ol>
-    </details>
-  );
-}
-
-function ArticlePanel({ draft, canEdit, onChange }: { draft: Draft; canEdit: boolean; onChange: (d: Draft) => void }) {
-  const [editing, setEditing] = useState(false);
-  const [title, setTitle] = useState(draft.title); const [body, setBody] = useState(draft.body_markdown);
-  const [busy, setBusy] = useState(false); const [error, setError] = useState<unknown>(null);
-  useEffect(() => { if (!editing) { setTitle(draft.title); setBody(draft.body_markdown); } }, [draft, editing]);
-  const dirty = editing && (title !== draft.title || body !== draft.body_markdown);
-  useEffect(() => {   // never lose unsaved edits to an accidental tab close or reload
+  // never lose unsaved edits: tab close/reload ...
+  useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
-  async function save() {
-    setBusy(true); setError(null);
-    // keep the article's own "# heading" in step with the title field when the person only changed the title
-    const synced = title !== draft.title && body.startsWith(`# ${draft.title}`) ? `# ${title}${body.slice(draft.title.length + 2)}` : body;
-    try { onChange(await blogApi.edit(draft.id, { title, body_markdown: synced })); setEditing(false); } catch (e) { setError(e); } finally { setBusy(false); }
-  }
+  // ... and in-app links (sidebar, breadcrumbs, recent drafts)
+  useEffect(() => {
+    if (!dirty) return;
+    const onClick = (e: MouseEvent) => {
+      const a = (e.target as HTMLElement).closest("a[href]") as HTMLAnchorElement | null;
+      if (!a || a.target === "_blank" || e.metaKey || e.ctrlKey) return;
+      const url = new URL(a.href, window.location.href);
+      if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
+      e.preventDefault(); e.stopPropagation(); setLeaveTo(url.pathname + url.search);
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [dirty]);
+
+  const save = useCallback(async () => {
+    if (!draft || saving || !dirty) return;
+    setSaving(true); setSaveError(null);
+    const full = hadTitle ? `# ${title}\n\n${body.replace(/^\n+/, "")}` : body;
+    try { setDraft(await blogApi.edit(draft.id, { title, body_markdown: full })); setEditing(false); setSavedAt(Date.now()); }
+    catch (e) { setSaveError(e); } finally { setSaving(false); }
+  }, [draft, saving, dirty, hadTitle, title, body, setDraft]);
+  useEffect(() => {
+    if (!editing) return;
+    const onKey = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void save(); } };
+    window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
+  }, [editing, save]);
+
+  if (!draft) return (
+    <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+      <Link href="/library" className="mb-6 inline-flex items-center gap-1.5 text-xs font-medium text-ink-3 hover:text-ink"><ArrowLeft className="h-3.5 w-3.5" /> Content library</Link>
+      {error ? <ErrorBox error={error} onRetry={() => void load()} /> : (
+        <div className="space-y-4" aria-busy><Skeleton className="aspect-[16/8] w-full" /><Skeleton className="h-10 w-3/4" /><Skeleton className="h-4 w-1/2" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-2/3" /></div>
+      )}
+    </div>
+  );
+
+  const open = draft.status === "DRAFT";
+  const isEditor = can(identity, "content_editor"); const isReviewer = can(identity, "content_reviewer");
+  const history = ((draft.generation_meta as { history?: History[] }).history || []);
+  const old = viewing !== null ? history[viewing] : null;
+  const shownTitle = old ? old.previous_title || draft.title : draft.title;
+  const shownBody = old ? old.previous_body_markdown || "" : draft.body_markdown;
+  const words = wordCount(shownBody);
+  const seriousCount = draft.warnings.filter((w) => warningInfo(w).severity === "high").length;
+  const imagesUnavailable = readiness !== null && !readiness.can_generate_images;
+  const canEditImages = open && isEditor && !editing;
+  const headings = articleHeadings(draft.body_markdown);
+  const slotsView = draft.image_suggestions.map((sl, i) => ({ sl, i, role: slotRole(sl, i) }));
+  const heroSlot = slotsView.find((x) => x.role === "hero" && x.sl.placement_status !== "stale");
+  const sectionSlots = (h: string) => slotsView.filter((x) => x.role === "section" && x.sl.placement_status !== "stale" && normHeading(effectiveHeading(x.sl, headings)) === normHeading(h));
+  const manage = (i: number) => { setTab("images"); setFocusIndex(i); setSheet(true); };
+  const figure = (x: { sl: Draft["image_suggestions"][number]; i: number; role: "hero" | "section" }) => (
+    <ImageFigure key={x.sl.id ?? x.i} draft={draft} index={x.i} slot={x.sl} role={x.role} actions={actions} jobActive={jobActive(job)}
+      canEdit={canEditImages && !imagesUnavailable} readOnly={preview} onManage={manage} />);
+  const needsAttention = draft.image_suggestions.filter((x) => x.placement_status === "stale" || ["failed", "uncertain"].includes(slotState(x))).length;
+  const imagesDone = draft.image_suggestions.filter((x) => x.asset).length;
+  const jobImageSteps = (job?.steps || []).filter((x) => x.key.startsWith("image_") && x.status !== "skipped");
+  const refineBlocked = editing && dirty ? "Save or discard your edits first: a rewrite replaces the article text." : old ? "Return to the current version before rewriting." : (open && readiness && !readiness.can_generate) ? "The writer is not ready (see the Evolutyz Brain status on the Blog Writer page)." : null;
+  const reading = !editing && viewing === null;
+
+  const tabs: { id: Tab; label: string; icon: React.ComponentType<{ className?: string }>; badge?: React.ReactNode }[] = [
+    { id: "refine", label: "Refine", icon: Wand2 },
+    { id: "evidence", label: "Evidence", icon: ScrollText, badge: draft.warnings.length > 0 ? <span className={cn("ml-0.5 rounded-full px-1.5 text-[10px] font-semibold", seriousCount ? "bg-danger text-white" : "bg-warn text-white")} aria-label={`${draft.warnings.length} warnings`}>{draft.warnings.length}</span> : <span className="ml-0.5 text-[10px] text-ink-3">{draft.citations.length}</span> },
+    { id: "images", label: "Images", icon: Images, badge: needsAttention > 0 ? <span className="ml-0.5 rounded-full bg-warn px-1.5 text-[10px] font-semibold text-white" aria-label={`${needsAttention} need attention`}>{needsAttention}</span> : <span className="ml-0.5 text-[10px] text-ink-3">{imagesDone}</span> },
+    { id: "review", label: "Review", icon: ShieldCheck },
+  ];
+
   return (
-    <section className={card} aria-label="Article">
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className={`${h2} mb-0`}>Article</h2>
-        {canEdit && !editing && <button className={btnSecondary} onClick={() => setEditing(true)}><Pencil className="w-4 h-4" /> Edit</button>}
+    <div className={cn("mx-auto w-full max-w-[1360px] pb-20 lg:pb-0", preview && "pb-0")}>
+      {preview && <button onClick={() => setPreview(false)} className="fixed right-4 top-4 z-50 inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/95 px-3 py-1.5 text-xs font-medium text-ink shadow-pop backdrop-blur hover:bg-subtle"><EyeOff className="h-3.5 w-3.5" />Exit preview <kbd className="rounded border border-line-strong bg-subtle px-1 font-sans text-[10px]">Esc</kbd></button>}
+      {/* toolbar */}
+      <div className={cn("sticky top-[calc(3.5rem+var(--banner-h,0px))] z-20 flex flex-wrap items-center justify-between gap-2 border-b border-line bg-canvas/90 px-4 py-2 backdrop-blur md:px-6", preview && "hidden")}>
+        <div className="flex min-w-0 items-center gap-3">
+          <Link href="/library" aria-label="Back to content library" className="rounded-lg p-1.5 text-ink-3 hover:bg-subtle hover:text-ink"><ArrowLeft className="h-4 w-4" /></Link>
+          <StatusBadge status={draft.status} long />
+          {draft.is_evaluation && <Pill tone="warn">Evaluation draft · not approved content</Pill>}
+          <span aria-live="polite" className="text-xs text-ink-3">
+            {saving ? "Saving…" : dirty ? <span className="font-medium text-warn">Unsaved changes</span> : editing ? "Editing" : savedAt ? <span className="inline-flex items-center gap-1"><Check className="h-3 w-3 text-ok" />Saved</span> : ""}
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          {open && isEditor && viewing === null && (editing ? (<>
+            <button className={`${btnGhost} ${btnSm}`} disabled={saving} onClick={() => (dirty ? setConfirmDiscard(true) : (setEditing(false), setSaveError(null)))}><X className="h-3.5 w-3.5" />Cancel</button>
+            <button className={`${btnPrimary} ${btnSm}`} disabled={saving || !dirty || title.trim().length < 3 || body.trim().length < 20} onClick={() => void save()}><Save className="h-3.5 w-3.5" />{saving ? "Saving..." : "Save changes"}</button>
+          </>) : <button className={`${btnSecondary} ${btnSm}`} onClick={() => { setEditing(true); setTab("refine"); }} disabled={regenBusy}><Pencil className="h-3.5 w-3.5" />Edit</button>)}
+          <button className={`${btnGhost} ${btnSm}`} onClick={() => { setPreview(true); setSheet(false); }} disabled={editing} title="Distraction-free reading"><Eye className="h-3.5 w-3.5" /><span className="hidden sm:inline">Preview</span></button>
+          <ExportMenu draft={draft} disabled={editing} />
+        </div>
       </div>
-      {editing ? (
-        <div className="space-y-3">
-          <label className="block text-sm font-medium">Title<input className={`${input} mt-1`} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-          <label className="block text-sm font-medium">Text (markdown)<textarea className={`${input} mt-1 min-h-[420px] font-mono`} value={body} onChange={(e) => setBody(e.target.value)} /></label>
-          <p className="text-xs text-slate-500">Brand rules are checked again when you save. Edited text is flagged for the reviewer because the citations describe the generated version.</p>
-          <ErrorBox error={error} />
-          <div className="flex gap-2">
-            <button className={btnPrimary} onClick={() => void save()} disabled={busy || title.trim().length < 3 || body.trim().length < 20}><Save className="w-4 h-4" /> {busy ? "Saving..." : "Save changes"}</button>
-            <button className={btnSecondary} onClick={() => { if (dirty && !window.confirm("Discard your unsaved changes?")) return; setEditing(false); setError(null); }} disabled={busy}>Cancel</button>
-            {dirty && <span className="self-center text-xs text-amber-700">Unsaved changes</span>}
+
+      <div className={cn("grid gap-8 px-4 py-6 md:px-6 xl:gap-12", preview ? "py-10" : "lg:grid-cols-[minmax(0,1fr)_380px]")}>
+        {/* article canvas */}
+        <div className="min-w-0">
+          <div className="mx-auto max-w-[720px]" aria-busy={regenBusy}>
+            {regenBusy && <RewritingBanner />}
+            {jobActive(job) && jobImageSteps.length > 0 && !preview && <ImageProgress steps={jobImageSteps} onCancel={() => { if (job) void blogApi.cancelJob(job.id).then(setJob).catch(() => {}); }} cancelling={!!job?.cancel_requested} />}
+            {!open && <Notice tone={draft.status === "APPROVED" ? "ok" : "warn"} className="mb-6">This draft is <strong className="font-medium">{draft.status.toLowerCase()}</strong>{draft.reviewer_id ? ` by ${draft.reviewer_id}` : ""}{draft.review_comment ? `: “${draft.review_comment}”` : ""}. It has <strong className="font-medium">not</strong> been published anywhere; this system never publishes.</Notice>}
+            {old && (
+              <div className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-subtle px-3 py-2 text-xs text-ink-2">
+                <span className="inline-flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" />Viewing earlier version {viewing! + 1} (read-only), replaced when “{old.feedback.slice(0, 60)}{old.feedback.length > 60 ? "…" : ""}” was applied.</span>
+                <button className="font-medium text-accent hover:underline" onClick={() => setViewing(null)}>Back to current version</button>
+              </div>
+            )}
+
+            {heroSlot && viewing === null && figure(heroSlot)}
+
+            <div className={cn("transition-opacity", regenBusy && "opacity-50")}>
+              {editing ? (
+                <>
+                  <label htmlFor="title" className="sr-only">Article title</label>
+                  <input id="title" value={title} onChange={(e) => setTitle(e.target.value)} className="w-full border-0 border-b border-dashed border-line-strong bg-transparent pb-2 text-[2rem] font-semibold leading-tight tracking-tight text-ink focus:border-accent focus:outline-none" />
+                </>
+              ) : <h1 className="text-balance text-[2rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2.35rem]">{shownTitle}</h1>}
+
+              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-line pb-5 text-xs text-ink-3">
+                <span className="inline-flex items-center gap-1"><FileText className="h-3.5 w-3.5" />{(editing ? wordCount(body) : words).toLocaleString()} words</span>
+                <span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5" />{readingMinutes(editing ? wordCount(body) : words)} min read</span>
+                <span>For {draft.audience}</span>
+                <span>Requested by {draft.created_by} · {new Date(draft.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</span>
+                <Pill tone="accent">Constitution v{draft.constitution_version}</Pill>
+              </div>
+
+              <div className="mt-7">
+                {editing ? (
+                  <div>
+                    <label htmlFor="body" className="sr-only">Article text in Markdown</label>
+                    <textarea id="body" value={body} onChange={(e) => setBody(e.target.value)} spellCheck
+                      className="block min-h-[65vh] w-full resize-y rounded-xl border border-line-strong bg-surface p-4 font-serif text-[1.05rem] leading-[1.75] text-ink focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20" />
+                    <p className="mt-2 text-xs text-ink-3">Markdown is supported: <code>## Heading</code>, <code>**bold**</code>, <code>- list</code>, <code>&gt; quote</code>, <code>[link](https://…)</code>. Brand rules are checked again when you save, and edited text is flagged for the reviewer because citations describe the generated version. <kbd className="rounded border border-line-strong bg-subtle px-1 font-sans">⌘S</kbd> saves.</p>
+                    <div className="mt-3"><ErrorBox error={saveError} /></div>
+                  </div>
+                ) : <article aria-label="Article"><Markdown source={stripTitle(shownBody)} afterHeading={viewing === null ? (h) => { const xs = sectionSlots(h); return xs.length ? <>{xs.map(figure)}</> : null; } : undefined} /></article>}
+              </div>
+            </div>
+
+            {reading && draft.outline?.length > 0 && (
+              <details className="group mt-10 rounded-xl border border-line bg-surface">
+                <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-medium text-ink-2 hover:text-ink"><ListTree className="h-4 w-4 text-ink-3" />How this article was planned <span className="text-xs font-normal text-ink-3">· {draft.outline.length} sections</span></summary>
+                <ol className="space-y-3 border-t border-line px-4 py-4 text-sm">
+                  {draft.outline.map((o, i) => (
+                    <li key={i}><span className="font-medium text-ink">{i + 1}. {o.heading}</span>
+                      {o.points?.length > 0 && <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-ink-2">{o.points.map((p, j) => <li key={j}>{p}</li>)}</ul>}</li>
+                  ))}
+                </ol>
+              </details>
+            )}
+
           </div>
         </div>
-      ) : <article><Markdown source={draft.body_markdown} /></article>}
-    </section>
-  );
-}
 
-function SourcesPanel({ draft }: { draft: Draft }) {
-  const idToLabel = new Map(draft.citations.map((c) => [c.chunk_id, c.label]));
-  return (
-    <section className={card} aria-label="Sources and claims">
-      <h2 className={h2}>Sources and grounded claims</h2>
-      {draft.citations.length === 0 ? <p className="text-sm text-slate-500">No citations.</p> : (
-        <ol className="space-y-3">
-          {draft.citations.map((c) => (
-            <li key={c.chunk_id} id={`src-${c.label}`} className="rounded-lg border border-slate-200 p-3 text-sm">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-slate-900">[{c.label}] {c.display_title || c.title}</span>
-                {c.provenance_class && <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">{c.provenance_class}</span>}
-              </div>
-              {c.excerpt && <p className="mt-1 text-slate-600">&ldquo;{c.excerpt}&rdquo;</p>}
-              {c.source_url && <a className="mt-1 block break-all text-xs text-indigo-600 hover:underline" href={c.source_url} target="_blank" rel="noopener noreferrer">{c.source_url}</a>}
-            </li>
-          ))}
-        </ol>
-      )}
-      {draft.claims.length > 0 && (<>
-        <h3 className="mt-5 mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">Claims the writer tied to evidence</h3>
-        <ul className="space-y-2 text-sm">{draft.claims.map((c, i) => (
-          <li key={i} className="flex flex-wrap items-center gap-2"><span className="text-slate-800">{c.text}</span>
-            {c.evidence.map((e) => { const l = idToLabel.get(e); return l ? <a key={e} href={`#src-${l}`} className="rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800">{l}</a> : null; })}
-          </li>))}</ul>
-      </>)}
-    </section>
-  );
-}
-
-function WarningsPanel({ draft }: { draft: Draft }) {
-  return (
-    <section className={card} aria-label="Content warnings">
-      <h2 className={h2}>Content checks</h2>
-      {draft.warnings.length === 0 ? (
-        <p className="flex items-center gap-2 text-sm text-emerald-700"><Check className="w-4 h-4" /> No warnings. Every listed claim is tied to approved evidence.</p>
-      ) : (
-        <ul className="space-y-2">{draft.warnings.map((w, i) => {
-          const meta = WARNING_LABELS[w.type] || { label: w.type, severity: "medium" as const };
-          const tone = meta.severity === "high" ? "border-rose-200 bg-rose-50 text-rose-900" : meta.severity === "medium" ? "border-amber-200 bg-amber-50 text-amber-900" : "border-sky-200 bg-sky-50 text-sky-900";
-          const Icon = meta.severity === "high" ? ShieldAlert : meta.severity === "medium" ? AlertTriangle : Info;
-          const detail = (w.claim || w.phrase || w.note) as string | undefined;
-          return <li key={i} className={`flex items-start gap-2 rounded-lg border p-2.5 text-sm ${tone}`}><Icon className="mt-0.5 h-4 w-4 shrink-0" /><div><div className="font-semibold">{meta.label}</div>{detail && <div className="text-xs opacity-90">{detail}</div>}</div></li>;
-        })}</ul>
-      )}
-    </section>
-  );
-}
-
-function RegeneratePanel({ draft, canUse, onChange }: { draft: Draft; canUse: boolean; onChange: (d: Draft) => void }) {
-  const [feedback, setFeedback] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState<unknown>(null);
-  const lock = useRef(false);
-  async function go() {
-    if (lock.current) return;
-    lock.current = true; setBusy(true); setError(null);
-    try { onChange(await blogApi.regenerate(draft.id, feedback.trim())); setFeedback(""); } catch (e) { setError(e); } finally { setBusy(false); lock.current = false; }
-  }
-  return (
-    <section className={card} aria-label="Regenerate">
-      <h2 className={h2}>Regenerate with feedback</h2>
-      <textarea className={`${input} min-h-[90px]`} value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder="e.g. Shorter intro, focus on release speed, remove the second section." disabled={!canUse || busy} />
-      <ErrorBox error={error} />
-      {busy && <div className="mt-2"><Elapsed label="Rewriting the draft" /></div>}
-      <button className={`${btnSecondary} mt-3`} onClick={() => void go()} disabled={!canUse || busy || feedback.trim().length < 5}><RefreshCw className="w-4 h-4" /> Regenerate</button>
-      {!canUse && <p className="mt-2 text-xs text-slate-500">Requires the editor or reviewer role.</p>}
-      <p className="mt-2 text-xs text-slate-500">Evidence is re-checked under the same approval rules. The previous version is kept in the history.</p>
-    </section>
-  );
-}
-
-function ReviewPanel({ draft, canReview, userId, onChange }: { draft: Draft; canReview: boolean; userId: string; onChange: (d: Draft) => void }) {
-  const [comment, setComment] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState<unknown>(null);
-  const [ack, setAck] = useState(false);
-  const lock = useRef(false);
-  const own = draft.created_by === userId;
-  const serious = draft.warnings.filter((w) => (WARNING_LABELS[w.type]?.severity ?? "medium") === "high");
-  async function decide(decision: "APPROVE" | "REJECT") {
-    if (lock.current) return;
-    lock.current = true; setBusy(true); setError(null);
-    try { onChange(await blogApi.review(draft.id, decision, comment.trim())); } catch (e) { setError(e); } finally { setBusy(false); lock.current = false; }
-  }
-  const approveBlocked = serious.length > 0 && !ack;
-  const disabled = !canReview || own || busy || comment.trim().length < 3;
-  return (
-    <section className={card} aria-label="Review">
-      <h2 className={h2}>Review decision</h2>
-      {!canReview && <p className="mb-2 text-xs text-slate-500">Only a reviewer can decide.</p>}
-      {canReview && own && <Notice tone="warn">You requested this draft, so you cannot review it.</Notice>}
-      <textarea className={`${input} mt-2 min-h-[80px]`} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="A comment is required (at least 3 characters)." disabled={!canReview || own || busy} />
-      {serious.length > 0 && canReview && !own && (
-        <label className="mt-3 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-2 text-xs text-rose-900">
-          <input type="checkbox" className="mt-0.5" checked={ack} onChange={(e) => setAck(e.target.checked)} />
-          <span>I have read the {serious.length} serious content check{serious.length > 1 ? "s" : ""} above (unsupported or restricted claims) and still approve this text. Rejecting does not need this.</span>
-        </label>
-      )}
-      <ErrorBox error={error} />
-      <div className="mt-3 flex gap-2">
-        <button className={`${btn2} bg-emerald-600 text-white hover:bg-emerald-700`} disabled={disabled || approveBlocked} onClick={() => void decide("APPROVE")}><Check className="w-4 h-4" /> Approve</button>
-        <button className={`${btn2} bg-rose-600 text-white hover:bg-rose-700`} disabled={disabled} onClick={() => void decide("REJECT")}><X className="w-4 h-4" /> Reject</button>
+        {/* side panel: sticky column on desktop, bottom sheet on small screens */}
+        {sheet && <div className="fixed inset-0 z-40 bg-ink/40 lg:hidden" onClick={() => setSheet(false)} aria-hidden />}
+        <aside aria-label="Studio panel" className={cn("min-w-0 lg:sticky lg:top-[7.25rem] lg:block lg:h-[calc(100vh-8.5rem)] lg:self-start", sheet ? "fixed inset-x-0 bottom-0 z-50 block animate-fade-in lg:static" : "hidden", preview && "!hidden")}>
+          <div className={cn("flex h-full flex-col border border-line bg-surface shadow-card lg:rounded-2xl", sheet ? "max-h-[85vh] rounded-t-2xl" : "rounded-2xl")}>
+            <div className="flex items-center gap-2 border-b border-line p-2.5"><div className="min-w-0 flex-1"><Tabs tabs={tabs} value={tab} onChange={setTab} idPrefix="studio" hideIcons /></div>
+              <button onClick={() => setSheet(false)} aria-label="Close panel" className="rounded-lg p-1.5 text-ink-3 hover:bg-subtle lg:hidden"><X className="h-4 w-4" /></button></div>
+            <div role="tabpanel" id={`studio-panel-${tab}`} aria-labelledby={`studio-${tab}`} className="scroll-thin min-h-0 flex-1 overflow-y-auto p-4">
+              {tab === "refine" && <RefinePanel draft={draft} canUse={isEditor || isReviewer} blockedReason={refineBlocked} onChange={(d) => { setDraft(d); setViewing(null); }} onBusy={setRegenBusy} onViewVersion={setViewing} viewing={viewing} />}
+              {tab === "evidence" && <EvidencePanel draft={draft} activeLabel={activeLabel} onActive={setActiveLabel} />}
+              {tab === "images" && <ImagesPanel draft={draft} actions={actions} headings={headings} canEdit={canEditImages} readiness={readiness} jobActive={jobActive(job)} focusIndex={focusIndex}
+                jobNote={job?.status === "PARTIAL" && job.error_code === "INTERRUPTED" ? "The server restarted while images were being made. Your article is kept; unfinished images were not retried automatically." : job?.status === "CANCELLED" ? "Generation was cancelled. Images that were not started were skipped." : null} />}
+              {tab === "review" && <ReviewPanel draft={draft} canReview={isReviewer} userId={identity.userId} dirty={dirty} onChange={setDraft} />}
+            </div>
+          </div>
+        </aside>
       </div>
-      <p className="mt-2 text-xs text-slate-500">Approving records that the text is acceptable. It does not publish anything.</p>
-    </section>
-  );
-}
-const btn2 = "inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed";
 
-function HistoryPanel({ draft }: { draft: Draft }) {
-  const [showing, setShowing] = useState<number | null>(null);
-  const meta = draft.generation_meta as { history?: { at: string; by: string; feedback: string; previous_title?: string; previous_body_markdown?: string }[]; edits?: { at: string; by: string }[]; model?: string; provider?: string; usage?: { calls: number; input_tokens: number; output_tokens: number } };
-  const rows = [
-    ...(meta.history || []).map((h) => ({ at: h.at, text: `Regenerated by ${h.by}: "${h.feedback}"` })),
-    ...(meta.edits || []).map((e) => ({ at: e.at, text: `Edited by ${e.by}` })),
-  ].sort((a, b) => a.at.localeCompare(b.at));
-  return (
-    <section className={card} aria-label="History">
-      <h2 className={h2}>History</h2>
-      <ul className="space-y-1.5 text-xs text-slate-600">
-        <li>Generated {new Date(draft.created_at).toLocaleString()} by {draft.created_by}{meta.model ? ` (${meta.provider ? `${meta.provider} / ` : ""}${meta.model})` : ""}</li>
-        {rows.map((r, i) => <li key={i}>{new Date(r.at).toLocaleString()}: {r.text}</li>)}
-        {meta.usage && <li>Model use so far: {meta.usage.calls} calls, {meta.usage.input_tokens.toLocaleString()} input and {meta.usage.output_tokens.toLocaleString()} output tokens</li>}
-      </ul>
-      {(meta.history || []).length > 0 && (
-        <div className="mt-3 border-t border-slate-100 pt-3">
-          <p className="mb-1 text-xs font-semibold text-slate-500">Earlier versions (replaced by regeneration)</p>
-          <ul className="space-y-1 text-xs">
-            {(meta.history || []).map((h, i) => (
-              <li key={i}>
-                <button className="text-left text-indigo-700 hover:underline" onClick={() => setShowing(showing === i ? null : i)} aria-expanded={showing === i}>
-                  Version {i + 1}: {h.previous_title || "untitled"} (before &ldquo;{h.feedback.slice(0, 40)}{h.feedback.length > 40 ? "..." : ""}&rdquo;)
-                </button>
-                {showing === i && <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap rounded bg-slate-50 p-2 text-[11px] text-slate-700">{h.previous_body_markdown}</pre>}
-              </li>
-            ))}
-          </ul>
-        </div>
+      {/* small screens: tab bar that opens the panel as a sheet */}
+      {!preview && !sheet && (
+        <nav aria-label="Studio tools" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-line bg-surface/95 backdrop-blur lg:hidden">
+          {tabs.map((t) => { const Icon = t.icon; return (
+            <button key={t.id} onClick={() => { setTab(t.id); setSheet(true); }} className="flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium text-ink-2 active:bg-subtle"><Icon className="h-4 w-4" />{t.label}</button>); })}
+        </nav>
       )}
-    </section>
+
+      <ConfirmDialog open={confirmDiscard} title="Discard unsaved changes?" message="Your edits to this article have not been saved and will be lost." confirmLabel="Discard changes"
+        onCancel={() => setConfirmDiscard(false)} onConfirm={() => { setConfirmDiscard(false); setEditing(false); setSaveError(null); }} />
+      <ConfirmDialog open={leaveTo !== null} title="Leave without saving?" message="You have unsaved changes to this article. If you leave now they will be lost." confirmLabel="Leave and discard"
+        onCancel={() => setLeaveTo(null)} onConfirm={() => { const to = leaveTo!; setLeaveTo(null); setEditing(false); router.push(to); }} />
+    </div>
   );
 }
 
-function ImagesPanel({ draft, canEdit, onChange, readiness }: { draft: Draft; canEdit: boolean; onChange: (d: Draft) => void; readiness: Readiness | null }) {
-  const imagesOff = readiness !== null && !readiness.can_generate_images;
+function ImageProgress({ steps, onCancel, cancelling }: { steps: { key: string; status: string }[]; onCancel: () => void; cancelling: boolean }) {
+  const done = steps.filter((x) => x.status === "done").length;
   return (
-    <section className={card} aria-label="Images">
-      <h2 className={h2}>Images</h2>
-      {imagesOff && <div className="mb-3"><Notice tone="warn">Image generation is not configured (no image API key or model). You can still edit the prompts; generation stays disabled until it is set up.</Notice></div>}
-      {readiness?.can_generate_images && readiness.image_model.model && <p className="mb-3 text-xs text-slate-500">Images are generated by {readiness.image_model.provider} / {readiness.image_model.model}. AI-generated images need a human check before use.</p>}
-      {draft.image_suggestions.length === 0 ? <p className="text-sm text-slate-500">The writer made no image suggestions.</p> : (
-        <div className="grid gap-4 sm:grid-cols-2">{draft.image_suggestions.map((s, i) => <ImageCard key={i} draft={draft} index={i} s={s} canEdit={canEdit && !imagesOff} onChange={onChange} />)}</div>
-      )}
-    </section>
+    <div role="status" className="mb-5 flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-xs text-ink-2 shadow-card">
+      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent" />
+      <span className="min-w-0 flex-1"><strong className="font-medium text-ink">Creating images</strong> · {done} of {steps.length} ready. They appear in the article as they finish; the text is already yours to read.</span>
+      <button onClick={onCancel} disabled={cancelling} className="shrink-0 font-medium text-accent hover:underline disabled:opacity-50">{cancelling ? "Cancelling…" : "Stop"}</button>
+    </div>
   );
 }
 
-function ImageCard({ draft, index, s, canEdit, onChange }: { draft: Draft; index: number; s: ImageSuggestion; canEdit: boolean; onChange: (d: Draft) => void }) {
-  const [prompt, setPrompt] = useState(s.prompt); const [busy, setBusy] = useState(false); const [error, setError] = useState<unknown>(null);
-  const [src, setSrc] = useState<string | null>(null);
-  const stamp = s.asset?.generated_at;
-  useEffect(() => {
-    let url: string | null = null; let cancelled = false;
-    if (stamp) blogApi.fetchBlob(`/drafts/${draft.id}/images/${index}`).then((b) => { if (!cancelled) { url = URL.createObjectURL(b); setSrc(url); } }).catch((e) => !cancelled && setError(e));
-    else setSrc(null);
-    return () => { cancelled = true; if (url) URL.revokeObjectURL(url); };
-  }, [draft.id, index, stamp]);
-  const lock = useRef(false);
-  async function generate() {
-    if (lock.current) return;
-    lock.current = true; setBusy(true); setError(null);
-    try { onChange(await blogApi.generateImage(draft.id, index, prompt.trim() !== s.prompt ? prompt.trim() : undefined)); } catch (e) { setError(e); } finally { setBusy(false); lock.current = false; }
-  }
-  // blob: URLs from an authenticated fetch cannot go through next/image
-  // eslint-disable-next-line @next/next/no-img-element
-  const preview = src ? <img src={src} alt={s.alt_text || "Generated illustration"} className="h-full w-full object-cover" /> : <ImageIcon className="h-8 w-8" />;
+function RewritingBanner() {
+  const s = useElapsed();
   return (
-    <div className="rounded-lg border border-slate-200 p-3 text-sm">
-      <div className="mb-2 flex aspect-video items-center justify-center overflow-hidden rounded-md bg-slate-100 text-slate-400">{preview}</div>
-      <p className="text-xs font-semibold uppercase text-slate-500">{s.placement || "Suggested image"}</p>
-      <p className="mb-2 text-xs text-slate-600">Alt text: {s.alt_text || "(none)"}</p>
-      <textarea className={`${input} min-h-[64px] text-xs`} value={prompt} onChange={(e) => setPrompt(e.target.value)} disabled={!canEdit || busy} aria-label="Image prompt" />
-      <ErrorBox error={error} />
-      {busy && <div className="mt-2"><Elapsed label="Generating image" /></div>}
-      <button className={`${btnSecondary} mt-2`} onClick={() => void generate()} disabled={!canEdit || busy || prompt.trim().length < 5}><ImageIcon className="h-4 w-4" /> {s.asset ? "Regenerate image" : "Generate image"}</button>
-      {s.asset && <p className="mt-1 text-[11px] text-slate-500">Generated by {s.asset.generated_by} with {s.asset.provider ? `${s.asset.provider} / ` : ""}{s.asset.model}. AI-generated: review before use.</p>}
+    <div role="status" className="sticky top-[6.5rem] z-10 mb-5 overflow-hidden rounded-lg border border-line bg-surface shadow-card">
+      <div className="relative h-0.5 bg-subtle"><div className="absolute inset-y-0 w-1/3 bg-accent motion-safe:animate-indeterminate" /></div>
+      <p className="px-3 py-2 text-xs text-ink-2"><span className="font-medium text-ink">Rewriting the article</span> · {fmtElapsed(s)} · the current text stays visible until the new version is ready. Stage progress is not available for this request.</p>
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { HealthResponse } from "@/types/health";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+import { API_ORIGIN } from "@/lib/session";
+
+const API_BASE_URL = API_ORIGIN;
 
 export async function fetchBackendHealth(): Promise<HealthResponse> {
   try {

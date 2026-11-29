@@ -1,30 +1,21 @@
 import type { Metadata } from "next";
-import { Sidebar } from "@/components/layout/Sidebar";
-import { Header } from "@/components/layout/Header";
-import { MobileNav } from "@/components/layout/MobileNav";
+import { AppShell } from "@/components/shell/AppShell";
+import { AuthProvider } from "@/components/auth/AuthProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Evolutyz AI Marketing Platform",
-  description: "Centralized AI Marketing Platform for Evolutyz — Thin Agents, Fat Brain architecture.",
+  title: "Evolutyz AI Studio",
+  description: "Evolutyz AI Studio: marketing content written from the Evolutyz Brain, reviewed by people.",
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-slate-50 flex">
-        <Sidebar />
-        <div className="flex-1 flex flex-col min-h-screen overflow-x-hidden">
-          <Header />
-          <MobileNav />
-          <main className="flex-1 p-4 md:p-8">{children}</main>
-        </div>
+      <body className="min-h-screen bg-canvas text-ink">
+        <AuthProvider>
+          <AppShell demoLabel={process.env.NEXT_PUBLIC_DEMO_LABEL || undefined}>{children}</AppShell>
+        </AuthProvider>
       </body>
     </html>
   );
 }
-
