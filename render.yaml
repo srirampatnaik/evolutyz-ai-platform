@@ -1,0 +1,45 @@
+# Render Blueprint for the Early Access deployment (Render Free web service, single Docker image).
+# Nothing is created until YOU connect the repository in the Render dashboard (New + > Blueprint) and approve it.
+# Secrets are NOT stored here: every `sync: false` value is typed into the Render dashboard (it is shown once and kept encrypted there).
+services:
+  - type: web
+    name: evolutyz-early-access
+    runtime: docker
+    plan: free                       # 512 MB RAM, 0.1 CPU, spins down after 15 min idle (about 1 min to wake up)
+    region: ohio                     # same area as the Neon project (AWS us-east-2, Ohio). Cannot be changed after creation.
+    dockerfilePath: ./deploy/render/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health         # light probe: never opens a database connection
+    autoDeployTrigger: "off"         # deploy deliberately (a build uses free pipeline minutes)
+    maxShutdownDelaySeconds: 30      # SIGTERM -> SIGKILL window; the supervisor stops cleanly within 25 s
+    envVars:
+      # ---- fixed (not secret) ----
+      - {key: DEPLOYMENT_MODE, value: hosted}
+      - {key: ENVIRONMENT, value: production}
+      - {key: EARLY_ACCESS_MODE, value: "true"}
+      - {key: EVALUATION_ONLY, value: "true"}
+      - {key: EVALUATION_SCOPE, value: "product:eval-early-access"}
+      - {key: QUOTAS_ENABLED, value: "true"}
+      - {key: KNOWLEDGE_STORAGE_BACKEND, value: s3}
+      - {key: LLM_PROVIDER, value: anthropic}
+      - {key: IMAGE_PROVIDER, value: openai}
+      - {key: REDIS_URL, value: ""}                 # Redis / Celery / Beat / Playwright are not used by the hosted Blog Agent
+      - {key: BLOG_JOB_CONCURRENCY, value: "1"}
+      - {key: BLOG_JOB_SWEEP_SECONDS, value: "30"}
+      - {key: DB_POOL_SIZE, value: "3"}
+      - {key: DB_MAX_OVERFLOW, value: "2"}
+      - {key: SESSION_IDLE_MINUTES, value: "20160"}      # private-link users stay signed in 14 days of inactivity ...
+      - {key: SESSION_ABSOLUTE_HOURS, value: "720"}      # ... and at most 30 days; an administrator can issue a new private link any time
+      - {key: TRUSTED_XFF_INDEX, value: "0"}        # set after the first deploy, see docs/deployment/RENDER_NEON.md (client address)
+      # ---- generated once by Render ----
+      - {key: SESSION_SECRET, generateValue: true}
+      # ---- secrets: typed into the dashboard ----
+      - {key: PUBLIC_BASE_URL, sync: false}         # https://<your-service>.onrender.com (no trailing slash)
+      - {key: DATABASE_URL, sync: false}            # Neon POOLED string for the evolutyz_app role (host contains -pooler)
+      - {key: S3_ENDPOINT_URL, sync: false}         # Neon Object Storage endpoint
+      - {key: S3_BUCKET, sync: false}
+      - {key: S3_ACCESS_KEY, sync: false}
+      - {key: S3_SECRET_KEY, sync: false}
+      - {key: S3_REGION, sync: false}
+      - {key: ANTHROPIC_API_KEY, sync: false}
+      - {key: OPENAI_API_KEY, sync: false}

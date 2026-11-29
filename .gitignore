@@ -57,3 +57,6 @@ celerybeat.pid
 # Docker
 *.docker.log
 
+.next-mock/
+*.tsbuildinfo
+.claude/settings.local.json

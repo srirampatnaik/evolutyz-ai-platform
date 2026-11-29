@@ -24,6 +24,10 @@ trafilatura>=1.12.0,<3.0.0
 # Must be the SAME version as the Playwright server in renderer/package.json + renderer/Dockerfile.
 playwright==1.60.0
 
+# Hosted Early Access (invite-only authentication, S3-compatible storage). Also in requirements-hosted.txt.
+argon2-cffi>=23.1.0,<26.0.0
+boto3>=1.35.0,<2.0.0
+
 # Testing
 pytest>=8.2.0,<9.0.0
 pytest-asyncio>=0.23.0,<0.25.0
