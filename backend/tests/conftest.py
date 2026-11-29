@@ -64,7 +64,8 @@ async def async_client():
 
 
 TRUNCATE_ALL = (
-    "TRUNCATE blog_drafts, brand_constitution_events, brand_constitutions, knowledge_source_events, claim_conflicts, web_page_revisions, "
+    "TRUNCATE feedback_notes, evaluation_authorizations, usage_events, auth_rate_events, auth_events, user_sessions, auth_tokens, users, "
+    "blog_generation_jobs, blog_drafts, brand_constitution_events, brand_constitutions, knowledge_source_events, claim_conflicts, web_page_revisions, "
     "web_pages, crawl_jobs, ingestion_jobs, document_claims, document_chunks, documents, knowledge_entities, "
     "knowledge_sources CASCADE")
 

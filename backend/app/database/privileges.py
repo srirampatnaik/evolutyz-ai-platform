@@ -39,7 +39,17 @@ TABLE_PRIVILEGES: Dict[str, FrozenSet[str]] = {
     "brand_constitution_events": _RW,
     "knowledge_source_events": _RW,
     # Ordinary state. UPDATE is needed for status changes and for SELECT ... FOR UPDATE row locks.
+    "blog_generation_jobs": _RWU,                                      # job state machine; never DELETE
     "blog_drafts": _RWU,                                               # review decision = UPDATE; never DELETE
+    # Invite-only authentication (0013). Never DELETE; the audit trail is append-only; the rate table is pruned.
+    "users": _RWU,
+    "auth_tokens": _RWU,                                               # single-use state: used_at / revoked_at
+    "user_sessions": _RWU,                                             # revocation + last_seen
+    "feedback_notes": _RW,                                              # reviewer notes (0015): append-only
+    "auth_events": _RW,                                                # append-only audit
+    "auth_rate_events": frozenset({"SELECT", "INSERT", "DELETE"}),     # sliding-window counters, pruned
+    "usage_events": _RWU,                                              # quota ledger: released_at on refund only
+    "evaluation_authorizations": _RWU,                                 # Early Access evaluation decisions (0014); revoke = UPDATE
     "brand_constitutions": _RWU,
     "claim_conflicts": _RWU,
     "crawl_jobs": _RWU,
@@ -58,9 +68,10 @@ TABLE_PRIVILEGES: Dict[str, FrozenSet[str]] = {
 SEQUENCE_PRIVILEGES: Dict[str, FrozenSet[str]] = {
     "brand_constitution_events_seq_seq": frozenset({"USAGE"}),
     "knowledge_source_events_seq_seq": frozenset({"USAGE"}),
+    "auth_rate_events_id_seq": frozenset({"USAGE"}),
 }
 
-APPEND_ONLY_TABLES = frozenset({"brand_constitution_events", "knowledge_source_events"})
+APPEND_ONLY_TABLES = frozenset({"brand_constitution_events", "knowledge_source_events"})   # triggers; auth_events is append-only by grant only
 
 # ``ALTER DEFAULT PRIVILEGES FOR ROLE evolutyz_owner IN SCHEMA public`` must grant exactly this (restrictive model).
 EXPECTED_DEFAULT_ACL = frozenset({
@@ -96,7 +107,11 @@ def check_catalog(conn: Connection) -> List[str]:
         "FROM pg_auth_members am JOIN pg_roles g ON g.oid = am.roleid JOIN pg_roles m ON m.oid = am.member "
         "WHERE m.rolname = ANY(:n) OR g.rolname = ANY(:n)"), {"n": names}).all()
     expected_membership = {(MIGRATOR_ROLE, OWNER_ROLE, False, True)}
-    actual_membership = {(m.member, m.grp, m.inherit_option, m.set_option) for m in memberships}
+    # ADMIN-OPTION-only grants (inherit = false AND set = false) to a role that is NOT one of ours confer no privilege at all: they
+    # only let that role manage the evolutyz_* roles. That is what a CREATEROLE provisioning identity (Neon's project owner)
+    # automatically holds on the roles it created, so they are not reported. Any inheriting / SET-able membership still is.
+    actual_membership = {(m.member, m.grp, m.inherit_option, m.set_option) for m in memberships
+                         if not (m.member not in names and not m.inherit_option and not m.set_option)}
     for extra in sorted(actual_membership - expected_membership, key=str):
         problems.append(f"unexpected role membership: {extra[0]} -> {extra[1]} (inherit={extra[2]}, set={extra[3]})")
     for missing in sorted(expected_membership - actual_membership, key=str):
