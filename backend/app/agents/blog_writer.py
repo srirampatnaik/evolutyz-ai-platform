@@ -18,7 +18,8 @@ from typing import Any, Dict, List, Optional, Sequence
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.brain.constitution.service import ConstitutionService
+from app.blog import image_slots
+from app.brain import evaluation as evaluation_policy
 from app.brain.retrieval import EvidenceChunk, EvidenceQuery, retrieve_evidence
 from app.core.auth import Principal
 from app.core.exceptions import DraftRejectedError, InsufficientEvidenceError, LLMBadResponseError
@@ -61,6 +62,8 @@ class ImageSuggestion(BaseModel):
     placement: str = ""
     alt_text: str = ""
     prompt: str = ""
+    role: str = "section"            # hero | section
+    after_heading: str = ""          # must equal one of the article's own section headings
 
 
 class Article(BaseModel):
@@ -109,6 +112,9 @@ def display_title(chunk: EvidenceChunk) -> str:
 def render_rules(n: NormalizedConstitution) -> str:
     r = n.rules
     lines: List[str] = [f"Brand Constitution scope={n.scope} version={n.version}"]
+    if n.approval_status != "APPROVED":
+        lines.append(f"NOTE: this constitution is {n.approval_status} (a PROPOSAL, not approved). It is used for evaluation drafts only; "
+                     "never describe it as approved.")
     if r.company_identity.model_dump(exclude_none=True, exclude_defaults=True):
         lines.append(f"Company identity: {r.company_identity.model_dump(exclude_none=True, exclude_defaults=True)}")
     for a in r.voice_and_tone.voice_attributes:
@@ -153,32 +159,60 @@ BRAND RULES
 {rules}"""
 
 
-ARTICLE_INSTRUCTIONS = (
-    "Write the complete article as JSON: "
-    '{"title": str, "introduction": str, "sections": [{"heading": str, "body": str, "claims": '
-    '[{"text": str, "evidence": ["E1"]}]}], "conclusion": str, "image_suggestions": '
-    '[{"placement": str, "alt_text": str, "prompt": str}]}. '
-    "body is markdown prose. In claims list each factual statement about the company that you made in body, "
-    "with the evidence ids that support it. Include a short call to action in the conclusion only if the brand rules allow one.")
+def article_instructions(image_budget: int = image_slots.HARD_MAX_IMAGES, existing_headings: Sequence[str] = ()) -> str:
+    if image_budget <= 0:
+        images = '"image_suggestions": [] (return an empty list; this article has no images)'
+    else:
+        images = ('"image_suggestions": [{"placement": str, "alt_text": str, "prompt": str, "role": "hero"|"section", "after_heading": str}] '
+                  f"with AT MOST {image_budget} items: first one hero image (role 'hero'), then at most {image_budget - 1} contextual section "
+                  "illustrations (role 'section') whose after_heading must EXACTLY equal one of your section headings. Fewer is fine: only suggest an image "
+                  "that genuinely helps the reader. Each prompt describes an editorial illustration concept with no text, logos or real people.")
+        if existing_headings:
+            images += (" Images already exist for these section headings; keep using the same headings for those sections where the section "
+                       f"still belongs in the article: {list(existing_headings)}.")
+    return ("Write the complete article as JSON: "
+            '{"title": str, "introduction": str, "sections": [{"heading": str, "body": str, "claims": '
+            '[{"text": str, "evidence": ["E1"]}]}], "conclusion": str, ' + images + "}. "
+            "body is markdown prose. In claims list each factual statement about the company that you made in body, "
+            "with the evidence ids that support it. Include a short call to action in the conclusion only if the brand rules allow one.")
+
+
+ARTICLE_INSTRUCTIONS = article_instructions()
 
 
 class BlogWriterAgent:
-    def __init__(self, session: AsyncSession, llm: LLMClient) -> None:
+    def __init__(self, session: AsyncSession, llm: LLMClient, *, on_stage=None, guard=None) -> None:
         self.session, self.llm = session, llm
+        self._on_stage, self._guard = on_stage, guard      # optional hooks used by the job executor (real stage reporting, budgets)
+
+    async def _stage(self, key: str, status: str) -> None:
+        if self._on_stage is not None:
+            await self._on_stage(key, status)
 
     # -------------------------------------------------------------- pipeline
-    async def create_draft(self, data: BlogDraftCreate, principal: Principal) -> BlogDraft:
+    async def create_draft(self, data: BlogDraftCreate, principal: Principal, *, image_budget: Optional[int] = None,
+                           extra_meta: Optional[Dict[str, Any]] = None) -> BlogDraft:
+        budget = image_slots.image_cap() if image_budget is None else max(0, min(image_budget, image_slots.image_cap()))
         scope = BrandScope.parse(data.scope)                    # invalid scope -> DomainValidationError
+        await self._stage("retrieve", "running")
         constitution, labelled, terms = await self._prepare(scope.key, data.topic, data.audience, data.brief)
+        await self._stage("retrieve", "done")
         system = SYSTEM.format(rules=render_rules(constitution))
         request = self._request(data.topic, data.audience, data.brief, labelled)
 
+        await self._stage("outline", "running")
         outline = await self._call(Outline, system,
             request + 'Produce an outline as JSON: {"title": str, "sections": [{"heading": str, "points": [str]}]}. '
                       "4-6 sections. Only plan points the evidence supports.")
+        await self._stage("outline", "done")
+        await self._stage("write", "running")
         article = await self._call(Article, system,
-            request + "OUTLINE:\n" + outline.model_dump_json() + "\n\n" + ARTICLE_INSTRUCTIONS)
-        fields = self._assemble(article, constitution, labelled)
+            request + "OUTLINE:\n" + outline.model_dump_json() + "\n\n" + article_instructions(budget))
+        await self._stage("write", "done")
+        await self._stage("validate", "running")
+        fields = self._assemble(article, constitution, labelled, budget)
+        await self._stage("validate", "done")
+        await self._stage("save", "running")
         draft = BlogDraft(
             scope_key=scope.key, topic=data.topic, audience=data.audience, brief=data.brief, status=DraftStatus.DRAFT.value,
             outline=[s.model_dump() for s in outline.sections],
@@ -186,10 +220,12 @@ class BlogWriterAgent:
             generation_meta={"model": self.llm.model, "provider": getattr(self.llm, "provider", None), "prompt_version": PROMPT_VERSION,
                              "usage": self._usage(), "search_terms": terms,
                              "evidence_chunk_ids": [str(i.chunk.chunk_id) for i in labelled], "audience_policy": "EXTERNAL_MARKETING",
-                             "history": []},
+                             "history": [], "image_budget": budget, **(extra_meta or {}),
+                             **evaluation_policy.draft_meta(scope.key, constitution)},
             created_by=principal.user_id, **fields)
         self.session.add(draft)
         await self.session.commit()
+        await self._stage("save", "done")
         return draft
 
     async def regenerate(self, draft: BlogDraft, feedback: str, principal: Principal) -> BlogDraft:
@@ -198,10 +234,17 @@ class BlogWriterAgent:
         constitution, labelled, terms = await self._prepare(draft.scope_key, draft.topic, draft.audience, draft.brief, feedback)
         system = SYSTEM.format(rules=render_rules(constitution))
         request = self._request(draft.topic, draft.audience, draft.brief, labelled)
+        old_slots = image_slots.upgrade_all(list(draft.image_suggestions or []))
+        budget = max(image_slots.image_count(old_slots), int((draft.generation_meta or {}).get("image_budget", 0) or 0),
+                     1 if old_slots else 0)
+        budget = min(image_slots.image_cap(), budget)
         article = await self._call(Article, system, request + "PREVIOUS DRAFT:\n" + draft.body_markdown[:12000] +
             "\n\nEDITOR FEEDBACK (from authenticated staff; apply it, but the brand rules and the evidence-only rule still win):\n" +
-            feedback + "\n\nRewrite the article accordingly.\n" + ARTICLE_INSTRUCTIONS)
-        fields = self._assemble(article, constitution, labelled)
+            feedback + "\n\nRewrite the article accordingly.\n" +
+            article_instructions(budget, [s["after_heading"] for s in old_slots if s.get("asset") and s.get("after_heading")]))
+        fields = self._assemble(article, constitution, labelled, budget)
+        fields["image_suggestions"] = image_slots.merge_after_rewrite(
+            old_slots, fields["image_suggestions"], image_slots.article_headings(fields["body_markdown"]))
         meta = dict(draft.generation_meta or {})
         history = list(meta.get("history", []))
         history.append({"at": datetime.now(timezone.utc).isoformat(), "by": principal.user_id, "feedback": feedback,
@@ -209,7 +252,8 @@ class BlogWriterAgent:
                         "previous_warnings": draft.warnings})
         meta.update({"model": self.llm.model, "provider": getattr(self.llm, "provider", None), "search_terms": terms, "history": history[-10:],
                      "usage": self._merge_usage(meta.get("usage")),
-                     "evidence_chunk_ids": [str(i.chunk.chunk_id) for i in labelled]})
+                     "evidence_chunk_ids": [str(i.chunk.chunk_id) for i in labelled],
+                     **evaluation_policy.draft_meta(draft.scope_key, constitution)})
         for key, value in fields.items():
             setattr(draft, key, value)
         draft.outline = [{"heading": sec.heading, "points": []} for sec in article.sections]
@@ -220,7 +264,7 @@ class BlogWriterAgent:
 
     async def apply_edit(self, draft: BlogDraft, title: Optional[str], body_markdown: Optional[str], principal: Principal) -> BlogDraft:
         """Human edit of a DRAFT. Brand rules are re-checked on the new text; blocking violations are refused."""
-        constitution = await ConstitutionService(self.session).get_rules(draft.scope_key)
+        constitution, _ = await evaluation_policy.get_generation_rules(self.session, draft.scope_key)
         new_title = (title if title is not None else draft.title).strip()
         new_body = (body_markdown if body_markdown is not None else draft.body_markdown).strip()
         findings, blockers = self._text_findings(f"{new_title}\n{new_body}".lower(), constitution)
@@ -228,6 +272,8 @@ class BlogWriterAgent:
             raise DraftRejectedError("The edit was not saved because it violates blocking brand rules.", {"violations": blockers})
         kept = [w for w in draft.warnings if w.get("type") == "UNGROUNDED_CLAIM"]
         draft.title, draft.body_markdown = new_title[:300], new_body
+        draft.image_suggestions = image_slots.refresh_placement(image_slots.upgrade_all(list(draft.image_suggestions or [])),
+                                                                image_slots.article_headings(new_body))
         draft.warnings = kept + findings + [{"type": "EDITED_AFTER_GENERATION", "by": principal.user_id,
                                              "note": "Text was edited by a person; citations describe the generated version."}]
         meta = dict(draft.generation_meta or {})
@@ -248,14 +294,17 @@ class BlogWriterAgent:
         return {k: int(before.get(k, 0)) + int(now.get(k, 0)) for k in ("calls", "input_tokens", "output_tokens")}
 
     async def _prepare(self, scope_key: str, topic: str, audience: str, brief: str, extra: str = ""):
-        constitution = await ConstitutionService(self.session).get_rules(scope_key)   # raises NoApprovedConstitutionError
+        evaluation_policy.enforce_scope_policy(scope_key)                               # Early Access: evaluation scope only
+        constitution, info = await evaluation_policy.get_generation_rules(self.session, scope_key)   # NoApprovedConstitutionError (official scopes)
         terms = extract_search_terms(topic, audience, brief, extra)
-        chunks = await retrieve_evidence(self.session, EvidenceQuery.external_marketing(
+        chunks = await retrieve_evidence(self.session, evaluation_policy.evidence_query(
             scope_key, search_terms=terms, limit=MAX_EVIDENCE))
         if not chunks:
             raise InsufficientEvidenceError(
-                "No approved, externally usable company evidence matched this request, so no draft was written. "
-                "A knowledge reviewer must approve relevant documents and grant EXTERNAL_MARKETING_OK.",
+                ("No evidence authorized for evaluation matched this request, so no draft was written. An administrator must authorize "
+                 "relevant public sample documents for evaluation." if info.evaluation else
+                 "No approved, externally usable company evidence matched this request, so no draft was written. "
+                 "A knowledge reviewer must approve relevant documents and grant EXTERNAL_MARKETING_OK."),
                 {"scope": scope_key, "search_terms": terms})
         return constitution, [_Labelled(f"E{i + 1}", c) for i, c in enumerate(chunks)], terms
 
@@ -270,20 +319,25 @@ class BlogWriterAgent:
                      display_title=display_title(by_label[l].chunk), excerpt=by_label[l].chunk.content[:300])
                 for l in sorted(used, key=lambda x: int(x[1:]))]
 
-    def _assemble(self, article: Article, constitution: NormalizedConstitution, labelled: Sequence[_Labelled]) -> Dict[str, Any]:
+    def _assemble(self, article: Article, constitution: NormalizedConstitution, labelled: Sequence[_Labelled],
+                  image_budget: int = image_slots.HARD_MAX_IMAGES) -> Dict[str, Any]:
         by_label = {i.label: i for i in labelled}
         warnings = self._validate(article, constitution, by_label)
         claims = [{"text": c.text, "evidence": [str(by_label[e].chunk.chunk_id) for e in c.evidence if e in by_label]}
                   for s in article.sections for c in s.claims if any(e in by_label for e in c.evidence)]
         used = {e for s in article.sections for c in s.claims for e in c.evidence if e in by_label}
         return dict(title=article.title.strip()[:300], body_markdown=self._markdown(article), claims=claims,
-                    citations=self._citations(by_label, used), image_suggestions=[i.model_dump() for i in article.image_suggestions],
+                    citations=self._citations(by_label, used),
+                    image_suggestions=image_slots.normalize_suggestions([i.model_dump() for i in article.image_suggestions],
+                                                                       [sec.heading.strip() for sec in article.sections], image_budget),
                     warnings=warnings)
 
     async def _call(self, model: type, system: str, user: str):
         last: Optional[Exception] = None
         for _ in range(2):                                          # one repair attempt for malformed output
             raw = await self.llm.complete_json(system, user, schema=model.model_json_schema())
+            if self._guard is not None:
+                self._guard(self.llm)                               # request / token budgets (raises when exceeded)
             try:
                 return model.model_validate(raw)
             except ValidationError as exc:

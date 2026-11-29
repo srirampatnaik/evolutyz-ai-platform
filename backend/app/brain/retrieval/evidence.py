@@ -8,6 +8,10 @@ Audiences
   ALL of: document APPROVED, source APPROVED, usage_permission == EXTERNAL_MARKETING_OK, source access PUBLIC, not
   superseded, document PROCESSED, same brand scope. These rules cannot be relaxed by any parameter; an attempt to do so
   raises EvidencePolicyError. INTERNAL_ONLY, REQUIRES_CLIENT_APPROVAL and UNDETERMINED are therefore never returned.
+* EVALUATION - Early Access only, and only inside an evaluation scope (``product:eval-*``; any other scope raises
+  EvidencePolicyError). Returns public sample documents that an administrator explicitly authorized for evaluation
+  (``evaluation_authorizations``): PUBLIC_CRAWLED provenance, PUBLIC source, PROCESSED, not superseded, not rejected. It never
+  reads approval_status as "approved" and EXTERNAL_MARKETING never sees these documents unless they are genuinely approved.
 * INTERNAL - for evaluation, review and drafting by staff: may include other approval statuses / permissions, may
   explicitly retrieve historical (superseded) versions, and honours the caller's access-classification visibility.
 """
@@ -18,11 +22,13 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Dict, FrozenSet, List, Optional, Set
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import Principal, Role
+from app.brain.evaluation import is_evaluation_scope
 from app.core.exceptions import EvidencePolicyError
+from app.models.evaluation import EvaluationAuthorization, EvaluationSubject
 from app.models.knowledge import (
     AccessClassification, ApprovalStatus, Document, DocumentCategory, DocumentChunk, DocumentStatus, KnowledgeSource,
     ProvenanceClass, UsagePermission,
@@ -33,6 +39,7 @@ from app.schemas.brand import BrandScope
 class Audience(str, enum.Enum):
     EXTERNAL_MARKETING = "EXTERNAL_MARKETING"
     INTERNAL = "INTERNAL"
+    EVALUATION = "EVALUATION"
 
 
 class SupersededMode(str, enum.Enum):
@@ -85,6 +92,13 @@ class EvidenceQuery:
                 raise EvidencePolicyError(
                     "External-marketing retrieval cannot be relaxed: only approved, PUBLIC, non-superseded evidence "
                     "with usage_permission EXTERNAL_MARKETING_OK may be returned.", {"relaxed_filters": relaxed})
+        if self.audience == Audience.EVALUATION:
+            if not is_evaluation_scope(scope.key):
+                raise EvidencePolicyError("EVALUATION retrieval is only possible inside an evaluation scope (product:eval-...).",
+                                          {"scope": scope.key})
+            if self.superseded != SupersededMode.EXCLUDE or self.approval_statuses != {ApprovalStatus.APPROVED} or self.usage_permissions \
+                    or self.access:
+                raise EvidencePolicyError("EVALUATION retrieval cannot be relaxed or re-filtered by approval, permission or access.")
         self.limit = max(1, min(int(self.limit), 500))
         self.offset = max(0, int(self.offset))
         return scope
@@ -126,7 +140,18 @@ def build_evidence_statement(q: EvidenceQuery, principal: Optional[Principal] = 
                Document.status == DocumentStatus.PROCESSED.value)
     )
     external = q.audience == Audience.EXTERNAL_MARKETING
-    if external:
+    if q.audience == Audience.EVALUATION:
+        authorized = exists().where(EvaluationAuthorization.subject_id == Document.id, EvaluationAuthorization.scope_key == Document.scope_key,
+                                    EvaluationAuthorization.subject_type == EvaluationSubject.DOCUMENT.value,
+                                    EvaluationAuthorization.revoked_at.is_(None))
+        stmt = stmt.where(authorized,
+                          Document.approval_status != ApprovalStatus.REJECTED.value,
+                          KnowledgeSource.approval_status != ApprovalStatus.REJECTED.value,
+                          KnowledgeSource.access_classification == AccessClassification.PUBLIC.value,
+                          Document.provenance_class == ProvenanceClass.PUBLIC_CRAWLED.value,
+                          DocumentChunk.provenance_class == ProvenanceClass.PUBLIC_CRAWLED.value,
+                          Document.superseded_at.is_(None))
+    elif external:
         stmt = stmt.where(
             Document.approval_status == ApprovalStatus.APPROVED.value,
             KnowledgeSource.approval_status == ApprovalStatus.APPROVED.value,
