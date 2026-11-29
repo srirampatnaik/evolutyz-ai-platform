@@ -112,4 +112,7 @@ def get_storage(backend: Optional[str] = None) -> FileStorage:
     backend = (backend or settings.KNOWLEDGE_STORAGE_BACKEND).lower()
     if backend == "local":
         return LocalFileStorage(settings.KNOWLEDGE_STORAGE_DIR)
-    raise StorageError(f"Storage backend '{backend}' is not implemented yet.")
+    if backend in ("s3", "r2"):                       # any S3-compatible service (Neon Object Storage, R2, MinIO, AWS)
+        from app.brain.ingestion.s3_storage import get_s3_storage    # lazy: boto3 is imported only when selected
+        return get_s3_storage()
+    raise StorageError(f"Storage backend '{backend}' is not implemented.")
