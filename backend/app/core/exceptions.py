@@ -45,6 +45,16 @@ class AuthorizationError(EvolutyzBaseException):
     code = "FORBIDDEN"
 
 
+class BadOriginError(AuthorizationError):
+    """A state-changing request whose Origin header is not this site."""
+    code = "BAD_ORIGIN"
+
+
+class CsrfError(AuthorizationError):
+    """A state-changing session request without a valid CSRF token."""
+    code = "CSRF_FAILED"
+
+
 class SeparationOfDutiesError(AuthorizationError):
     """Raised when an author tries to review (approve/reject) their own constitution version."""
     code = "SEPARATION_OF_DUTIES"
@@ -159,3 +169,9 @@ class DuplicateGenerationError(ConflictError):
 
 class GenerationInProgressError(ConflictError):
     code = "GENERATION_IN_PROGRESS"
+
+
+class QuotaExceededError(EvolutyzBaseException):
+    """A per-user or global usage limit was reached BEFORE any paid call was made (nothing was spent)."""
+    status_code = status.HTTP_429_TOO_MANY_REQUESTS
+    code = "QUOTA_EXCEEDED"

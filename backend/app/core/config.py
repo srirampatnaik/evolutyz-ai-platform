@@ -1,5 +1,5 @@
 from typing import List, Optional, Union
-from pydantic import AnyHttpUrl, field_validator
+from pydantic import AnyHttpUrl, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,14 +18,61 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "production"
     DEBUG: bool = False
 
+    # Deployment mode: "local" (developer machine, docker compose, tests) or "hosted" (the single-container Early Access
+    # image on Render). Hosted mode is STRICT: the settings validator below refuses to start with development
+    # authentication, plain-http cookies, host-less links, migrator / bootstrap credentials, or quotas switched off.
+    DEPLOYMENT_MODE: str = "local"
+
     # Authentication
     # Development-only header-based auth (see app/core/dev_auth.py). Fails closed: it is honoured
     # only when DEV_AUTH_ENABLED is explicitly true AND ENVIRONMENT is "development" or "testing".
+    # Anywhere else it is ignored; in hosted mode enabling it is a STARTUP ERROR.
     DEV_AUTH_ENABLED: bool = False
 
     @property
     def dev_auth_allowed(self) -> bool:
-        return self.DEV_AUTH_ENABLED and self.ENVIRONMENT in ("development", "testing")
+        return self.DEV_AUTH_ENABLED and self.ENVIRONMENT in ("development", "testing") and self.DEPLOYMENT_MODE != "hosted"
+
+    @property
+    def is_hosted(self) -> bool:
+        return self.DEPLOYMENT_MODE == "hosted"
+
+    # Session (cookie) authentication for invite-only accounts (app/auth). The secret signs CSRF tokens.
+    SESSION_SECRET: Optional[str] = None            # >= 32 characters; REQUIRED when development auth is off
+    SESSION_COOKIE_SECURE: bool = True              # False is allowed only in development / testing
+    SESSION_IDLE_MINUTES: int = 720                 # a session unused for this long ends
+    SESSION_ABSOLUTE_HOURS: int = 168               # hard lifetime, whatever the activity (7 days)
+    INVITE_TTL_HOURS: int = 72
+    RESET_TTL_HOURS: int = 24
+    PUBLIC_BASE_URL: Optional[str] = None           # e.g. https://evolutyz-early-access.onrender.com (used for links + Origin check)
+    TRUSTED_XFF_INDEX: int = 0                      # 0 = ignore X-Forwarded-For; N = the Nth entry from the END (see auth/web.py)
+    LOGIN_MAX_FAILURES_PER_EMAIL: int = 5
+    LOGIN_MAX_FAILURES_PER_IP: int = 20
+    LOGIN_WINDOW_MINUTES: int = 15
+    TOKEN_MAX_ATTEMPTS_PER_IP: int = 15             # bad invite / reset token guesses per window
+    MIN_PASSWORD_LENGTH: int = 12
+    ARGON2_TIME_COST: int = 3
+    ARGON2_MEMORY_KIB: int = 32768                  # 32 MiB: safe on a 512 MB host; raise on bigger machines
+    ARGON2_PARALLELISM: int = 1
+    ARGON2_MAX_CONCURRENT: int = 1                  # simultaneous hashes (memory-hard work is serialised)
+
+    # Early Access marketing review
+    EARLY_ACCESS_MODE: bool = False                 # shows the Early Access notice and evaluation labels
+    EVALUATION_ONLY: bool = False                   # only evaluation scopes (product:eval-*) may be used to generate
+    EVALUATION_SCOPE: str = "product:eval-early-access"
+
+    # Usage protection (app/quota). Counts of operations, never dollars. -1 = unlimited, 0 = none.
+    # Off by default for local development; ALWAYS on (cannot be disabled) in hosted mode.
+    QUOTAS_ENABLED: bool = False
+    QUOTA_USER_JOBS_PER_DAY: int = 2
+    QUOTA_USER_REWRITES_PER_DAY: int = 3
+    QUOTA_USER_IMAGE_RETRIES_PER_DAY: int = 4
+    QUOTA_GLOBAL_JOBS_PER_MONTH: int = 60
+    QUOTA_GLOBAL_REWRITES_PER_MONTH: int = 60
+    QUOTA_GLOBAL_IMAGE_CALLS_PER_MONTH: int = 150
+    QUOTA_MAX_ACTIVE_JOBS_PER_USER: int = 1
+    QUOTA_MAX_ACTIVE_JOBS_GLOBAL: int = 3
+    QUOTA_EXEMPT_ADMINS: bool = False
 
     # CORS
     BACKEND_CORS_ORIGINS: List[str] = [
@@ -52,6 +99,13 @@ class Settings(BaseSettings):
     POSTGRES_DB: str = "evolutyz_brain"
     DATABASE_URL: Optional[str] = None
     ASYNC_DATABASE_URL: Optional[str] = None
+    # Connection handling (see app/database/session.py). Hosted defaults are small: Neon Free + a 512 MB host.
+    DB_POOL_SIZE: Optional[int] = None              # default: 10 local, 3 hosted
+    DB_MAX_OVERFLOW: Optional[int] = None           # default: 20 local, 2 hosted
+    DB_POOL_RECYCLE_SECONDS: int = 300              # Neon closes idle connections; recycle before it does
+    DB_POOL_TIMEOUT_SECONDS: float = 30.0
+    DB_PREPARED_STATEMENTS: str = "auto"            # auto | on | off. "auto" = off when the URL goes through a pooler (-pooler host)
+    DB_SSL_VERIFY: bool = True                      # hosted mode ALWAYS verifies the server certificate (cannot be disabled)
     # Migration identity (Alembic only; never set on backend / worker / Beat). Migrations log in as the migrator and
     # SET ROLE to the owner role. There is no fallback from DATABASE_URL; see alembic/env.py and docs/database-roles.md.
     MIGRATION_DATABASE_URL: Optional[str] = None
@@ -92,7 +146,7 @@ class Settings(BaseSettings):
         return self.CELERY_RESULT_BACKEND or self.REDIS_URL
 
     # Knowledge ingestion (Milestone 3)
-    KNOWLEDGE_STORAGE_BACKEND: str = "local"          # "local" now; "s3"/"r2" planned
+    KNOWLEDGE_STORAGE_BACKEND: str = "local"          # "local" (development) or "s3" (any S3-compatible store, e.g. Neon Object Storage)
     KNOWLEDGE_STORAGE_DIR: str = "var/knowledge"      # relative paths resolve against the backend root
     INGESTION_MAX_UPLOAD_BYTES: int = 25 * 1024 * 1024
     INGESTION_MAX_PDF_PAGES: int = 1000
@@ -176,6 +230,19 @@ class Settings(BaseSettings):
     OPENAI_IMAGE_SIZE: str = "1536x864"            # WIDTHxHEIGHT (multiples of 16) or 1024x1024 / 1536x1024 / 1024x1536
     OPENAI_IMAGE_QUALITY: str = "medium"           # low|medium|high (xhigh|max on the 2.5 models); auto
 
+    # Blog generation jobs (automatic visuals). The image cap is a HARD limit: code uses min(setting, 3).
+    BLOG_MAX_IMAGES_PER_JOB: int = 3
+    BLOG_IMAGE_CONCURRENCY: int = 2                # simultaneous image calls inside one job
+    BLOG_JOB_CONCURRENCY: int = 3                  # simultaneous jobs in this process
+    BLOG_JOB_MAX_TEXT_CALLS: int = 4               # writing-model calls per job (outline + article + one repair each)
+    BLOG_JOB_MAX_TOTAL_TOKENS: int = 80000         # input + output tokens per job, checked after every model call
+    BLOG_JOB_LEASE_SECONDS: float = 90.0           # a RUNNING job without a heartbeat for this long is considered dead
+    BLOG_JOB_HEARTBEAT_SECONDS: float = 15.0
+    BLOG_JOB_SWEEP_SECONDS: float = 30.0
+    # Optional, admin-supplied estimates shown before generation. Never hard-coded: unset means "no dollar estimate shown".
+    TEXT_COST_ESTIMATE_USD: Optional[float] = None   # per article (all writing calls)
+    IMAGE_COST_ESTIMATE_USD: Optional[float] = None  # per image
+
     # Embeddings
     EMBEDDING_PROVIDER: str = "openai"
     EMBEDDING_MODEL: str = "text-embedding-3-small"
@@ -187,11 +254,56 @@ class Settings(BaseSettings):
     LANGFUSE_SECRET_KEY: Optional[str] = None
     LANGFUSE_HOST: Optional[str] = None
 
-    # Storage (AWS S3 / Cloudflare R2)
+    # Object storage (any S3-compatible service: Neon Object Storage, Cloudflare R2, MinIO, AWS S3). Path-style addressing only.
+    S3_ENDPOINT_URL: Optional[str] = None
     S3_BUCKET: Optional[str] = None
     S3_ACCESS_KEY: Optional[str] = None
     S3_SECRET_KEY: Optional[str] = None
     S3_REGION: str = "us-east-1"
+    S3_KEY_PREFIX: str = ""
+
+    @model_validator(mode="after")
+    def _validate_security_posture(self) -> "Settings":
+        """Fail LOUDLY at start-up on an unsafe combination instead of silently ignoring it."""
+        problems: List[str] = []
+        hosted = self.DEPLOYMENT_MODE == "hosted"
+        if self.DEPLOYMENT_MODE not in ("local", "hosted"):
+            problems.append("DEPLOYMENT_MODE must be 'local' or 'hosted'")
+        # Outside hosted mode an unsafe DEV_AUTH_ENABLED is IGNORED (``dev_auth_allowed`` stays false: fail closed, the
+        # long-standing local behaviour). In hosted mode it is a start-up error so it can never go unnoticed.
+        if not hosted and (self.PUBLIC_BASE_URL or "").startswith("https://"):
+            problems.append("PUBLIC_BASE_URL is an https address (a public deployment) but DEPLOYMENT_MODE is not 'hosted': refusing to start "
+                            "without the hosted safeguards (quotas, evaluation-only, no API docs, verified database TLS)")
+        if hosted:
+            if self.DEV_AUTH_ENABLED:
+                problems.append("DEV_AUTH_ENABLED=true is never allowed in hosted mode")
+            if not self.SESSION_COOKIE_SECURE:
+                problems.append("SESSION_COOKIE_SECURE=false is not allowed in hosted mode")
+            if self.ENVIRONMENT != "production":
+                problems.append("hosted mode requires ENVIRONMENT=production")
+            if not self.SESSION_SECRET or len(self.SESSION_SECRET) < 32:
+                problems.append("hosted mode requires SESSION_SECRET with at least 32 characters")
+            if not (self.PUBLIC_BASE_URL or "").startswith("https://"):
+                problems.append("hosted mode requires PUBLIC_BASE_URL starting with https://")
+            if not self.QUOTAS_ENABLED:
+                problems.append("hosted mode requires QUOTAS_ENABLED=true")
+            if not self.EVALUATION_ONLY or not self.EARLY_ACCESS_MODE:
+                problems.append("hosted Early Access mode requires EARLY_ACCESS_MODE=true and EVALUATION_ONLY=true")
+            if self.KNOWLEDGE_STORAGE_BACKEND != "s3":
+                problems.append("hosted mode requires KNOWLEDGE_STORAGE_BACKEND=s3 (the Render filesystem is ephemeral)")
+            if not self.DB_SSL_VERIFY:
+                problems.append("hosted mode requires DB_SSL_VERIFY=true")
+            if not self.DATABASE_URL:
+                problems.append("hosted mode requires DATABASE_URL (the runtime role)")
+            import os
+            if self.MIGRATION_DATABASE_URL or self.MIGRATION_ROLE:
+                problems.append("MIGRATION_DATABASE_URL / MIGRATION_ROLE must NOT be set on the hosted service (set via .env or the environment)")
+            for forbidden in ("MIGRATION_DATABASE_URL", "POSTGRES_BOOTSTRAP_PASSWORD", "EVOLUTYZ_MIGRATOR_PASSWORD"):
+                if os.environ.get(forbidden):
+                    problems.append(f"{forbidden} must NOT be set on the hosted service (owner / migrator credentials never live there)")
+        if problems:
+            raise ValueError("Unsafe configuration: " + "; ".join(problems))
+        return self
 
 
 settings = Settings()

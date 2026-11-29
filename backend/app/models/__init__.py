@@ -20,3 +20,7 @@ from app.models.crawl import (  # noqa: F401
     WebPageRevision,
 )
 from app.models.blog import BlogDraft, DraftStatus  # noqa: F401
+from app.models.blog_job import BlogGenerationJob, JobStatus, VisualMode  # noqa: F401
+from app.models.auth import AuthEvent, AuthRateEvent, AuthToken, FeedbackNote, TokenPurpose, User, UserSession  # noqa: F401
+from app.models.usage import UsageEvent, UsageKind  # noqa: F401
+from app.models.evaluation import EvaluationAuthorization, EvaluationSubject  # noqa: F401

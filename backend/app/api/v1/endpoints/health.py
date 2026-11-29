@@ -1,10 +1,19 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from app.core.auth import Principal, Role, get_current_principal
 from app.core.config import settings
+from app.core.exceptions import AuthorizationError
 from app.database.session import check_database_health
 from app.services.redis_client import check_redis_health
 from app.schemas.health import HealthResponse, DatabaseHealth, RedisHealth
 
 router = APIRouter()
+
+
+async def hosted_admin_guard(principal: Principal = Depends(get_current_principal)) -> None:
+    """Hosted mode: the detailed report (database, extension versions) is for administrators, not for the public internet.
+    The public liveness probe is the light ``/health`` in app/main.py, which never touches the database."""
+    if Role.ADMIN not in principal.roles:
+        raise AuthorizationError("Only administrators can read the detailed health report.")
 
 
 @router.get("/health", response_model=HealthResponse)
@@ -26,7 +35,7 @@ async def get_health_v1() -> HealthResponse:
         error=redis_health_raw.get("error"),
     )
 
-    is_ok = (db_health.status == "connected") and (redis_health.status == "connected")
+    is_ok = (db_health.status == "connected") and (redis_health.status in ("connected", "disabled"))   # Redis is optional
     overall_status = "ok" if is_ok else "degraded"
 
     return HealthResponse(

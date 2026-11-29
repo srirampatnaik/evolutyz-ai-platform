@@ -1,12 +1,15 @@
 from typing import Dict, Any
-import redis.asyncio as aioredis
 from app.core.config import settings
 from app.core.logging import logger
 
 
 async def check_redis_health() -> Dict[str, Any]:
-    """Verifies Redis connectivity and latency."""
+    """Verifies Redis connectivity and latency. Redis is OPTIONAL: with REDIS_URL empty (the hosted Blog Agent, which needs
+    neither Redis nor Celery) it is reported as "disabled" and the ``redis`` package is never imported."""
+    if not (settings.REDIS_URL or "").strip():
+        return {"status": "disabled", "redis_version": None}
     try:
+        import redis.asyncio as aioredis       # lazy: not installed in the hosted image
         client = aioredis.from_url(
             settings.REDIS_URL,
             socket_timeout=2.0,

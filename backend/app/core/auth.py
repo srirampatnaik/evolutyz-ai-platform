@@ -1,12 +1,13 @@
 """Authentication / authorization dependencies.
 
-``get_current_principal`` is the single seam where a production identity provider (OIDC/JWT)
-will plug in. Until then, only the clearly isolated development implementation in
-``app.core.dev_auth`` is available, and only in development/testing environments.
+``get_current_principal`` is the single seam for identity:
+  * development / testing (``settings.dev_auth_allowed``): the clearly isolated header identity in ``app.core.dev_auth``;
+  * everywhere else (hosted Early Access): invite-only accounts with server-side cookie sessions (``app.auth``), CSRF-protected.
+The development path can never be reached in hosted mode (the settings validator refuses to start with it enabled).
 """
 from dataclasses import dataclass
 from enum import Enum
-from typing import Callable, FrozenSet
+from typing import Callable, FrozenSet, Optional
 
 from fastapi import Depends, Request
 
@@ -15,6 +16,7 @@ from app.core.exceptions import AuthenticationError, AuthorizationError
 
 
 class Role(str, Enum):
+    ADMIN = "admin"                    # invite / manage users. Grants NO review powers: those roles are assigned separately
     BRAND_EDITOR = "brand_editor"      # create / edit / submit drafts, restore versions
     BRAND_REVIEWER = "brand_reviewer"  # approve / reject constitutions
     KNOWLEDGE_EDITOR = "knowledge_editor"      # create sources, upload documents, retry jobs
@@ -27,9 +29,16 @@ class Role(str, Enum):
 class Principal:
     user_id: str
     roles: FrozenSet[Role]
+    display_name: Optional[str] = None
+    session_id: Optional[str] = None
 
     def has_role(self, role: Role) -> bool:
         return role in self.roles
+
+
+def current_session(request: Request):
+    """The authenticated UserSession row (session mode only), cached on the request by ``get_current_principal``."""
+    return getattr(request.state, "auth_session", None)
 
 
 async def get_current_principal(request: Request) -> Principal:
@@ -43,10 +52,31 @@ async def get_current_principal(request: Request) -> Principal:
                 {"hint": "Development auth expects the X-Dev-User-Id and X-Dev-Roles headers."},
             )
         return principal
-    raise AuthenticationError(
-        "No production authentication provider is configured.",
-        {"environment": settings.ENVIRONMENT, "dev_auth": "disabled"},
-    )
+    return await _session_principal(request)
+
+
+async def _session_principal(request: Request) -> Principal:
+    from app.auth import service
+    from app.auth.web import SAFE_METHODS, CSRF_HEADER, cookie_name, enforce_origin
+    from app.database.session import AsyncSessionLocal
+
+    if not settings.SESSION_SECRET or len(settings.SESSION_SECRET) < 32:
+        raise AuthenticationError("Sign-in is not configured on this server (SESSION_SECRET).")      # fail closed, never an empty HMAC key
+    raw = request.cookies.get(cookie_name())
+    if not raw:
+        raise AuthenticationError("Authentication required.")
+    async with AsyncSessionLocal() as db:                       # own short session: never shared with the request's work
+        found = await service.resolve_session(db, raw)
+    if found is None:
+        raise AuthenticationError("Your session has ended. Please sign in again.")
+    user, sess = found
+    if request.method not in SAFE_METHODS:
+        enforce_origin(request)
+        if not service.csrf_ok(sess.id, request.headers.get(CSRF_HEADER)):
+            from app.core.exceptions import CsrfError
+            raise CsrfError("The security token is missing or out of date. Reload the page and try again.")
+    request.state.auth_session = sess
+    return service.principal_for(user, sess.id)
 
 
 def require_roles(*allowed: Role) -> Callable[..., Principal]:
