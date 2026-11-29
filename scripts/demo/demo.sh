@@ -58,7 +58,7 @@ cmd_start() {
 
   echo "-> starting local frontend on ${WEB_URL}"
   [ -d "${ROOT}/frontend/node_modules" ] || (cd "${ROOT}/frontend" && npm ci --no-audit --no-fund)
-  (cd "${ROOT}/frontend" && NEXT_PUBLIC_API_URL="${API_URL}" NEXT_TELEMETRY_DISABLED=1 \
+  (cd "${ROOT}/frontend" && NEXT_PUBLIC_API_URL="${API_URL}" NEXT_PUBLIC_DEMO_LABEL="${DEMO_LABEL:-}" NEXT_TELEMETRY_DISABLED=1 \
       nohup npx next dev -H 127.0.0.1 -p "${WEB_PORT}" > "${STATE}/web.log" 2>&1 & echo $! > "${STATE}/web.pid")
   for _ in $(seq 1 60); do
     curl -s -o /dev/null --max-time 2 "${WEB_URL}/blog" && break; sleep 1

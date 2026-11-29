@@ -1,0 +1,261 @@
+{
+  "scope": "corporate",
+  "title": "Evolutyz corporate Brand Constitution - DRAFT v1 (from official website only)",
+  "change_summary": "DRAFT prepared from the public Evolutyz website (crawl ec6ea59b, 2026-11-23). Every item marked [TO CONFIRM] is an observation from website copy that a brand owner must confirm; unknown items are left empty. Not approved. Not submitted.",
+  "rules": {
+    "company_identity": {
+      "brand_name": "Evolutyz",
+      "legal_name": null,
+      "tagline": "[TO CONFIRM] Website title: 'AI & Product Engineering Partner'. Hero line: 'AI Isn't New. Neither Are We.'",
+      "website": "https://www.evolutyz.com/",
+      "boilerplate": "[TO CONFIRM] Evolutyz is your AI and Product Engineering partner. We deliver enterprise-grade digital products, data & AI solutions, and quality engineering services. (verbatim website meta description)"
+    },
+    "company_description": {
+      "short": "Evolutyz is your AI and Product Engineering partner. We deliver enterprise-grade digital products, data & AI solutions, and quality engineering services.",
+      "long": "[TO CONFIRM] Evolutyz works alongside enterprise platform teams that need a partner who understands both legacy modernization and AI integration. Services: Digital Product Engineering, Data & AI Engineering, Quality Engineering & Automation. Based in Naperville, IL (website footer). Building intelligent products since 2011 (website)."
+    },
+    "vision_mission": {
+      "vision": null,
+      "mission": null,
+      "values": []
+    },
+    "positioning": {
+      "statement": "[TO CONFIRM] Award-winning product engineering and AI services partner for enterprise platform teams (website, our-story). 'Award winning' has no award named: confirm.",
+      "differentiators": [
+        "[TO CONFIRM] Engineers trained across the full stack (product engineering, data pipelines, quality automation, DevOps) rather than single-skill specialists",
+        "[TO CONFIRM] AI systems that ship to production rather than pilots (website: '38 AI systems in production')",
+        "[TO CONFIRM] Stable teams: W2 employees (website: '2% attrition vs. 18% industry average')",
+        "[TO CONFIRM] Long partnerships (website: '7-8 year average partnerships')",
+        "[TO CONFIRM] Incremental evolution of legacy platforms without rip-and-replace (cloud-native architecture, API layers, AI capabilities)"
+      ],
+      "competitive_context": null
+    },
+    "services": [
+      {
+        "name": "Digital Product Engineering",
+        "description": "[TO CONFIRM] Website: 'Let's build the product that will move your business forward... identify effective digital strategies, accelerate your time to market, and release more intelligent features.'",
+        "capabilities": [
+          "Application Development (Web, Mobile, API)",
+          "Platform Engineering & Modernization",
+          "Cloud-Native Architecture",
+          "DevOps & CI/CD Automation"
+        ],
+        "evidence_refs": [
+          "web-home",
+          "web-svc-dpe"
+        ]
+      },
+      {
+        "name": "Data & AI Engineering",
+        "description": "[TO CONFIRM] Website: 'Transform your data into competitive advantage. We build enterprise AI systems that deliver measurable business impact - from predictive analytics to production ML pipelines and generative AI solutions.'",
+        "capabilities": [
+          "Data Platform Architecture",
+          "ML/AI Implementation & MLOps",
+          "Predictive Analytics",
+          "Cloud Data Warehouses"
+        ],
+        "evidence_refs": [
+          "web-home",
+          "web-svc-dai"
+        ]
+      },
+      {
+        "name": "Quality Engineering & Automation",
+        "description": "[TO CONFIRM] Website: 'Ship faster without sacrificing quality. We build enterprise test automation frameworks and QE practices...'",
+        "capabilities": [
+          "Test Automation Frameworks",
+          "Performance & Load Testing",
+          "CI/CD Integration",
+          "Autonomous Testing & AI-Powered QA"
+        ],
+        "evidence_refs": [
+          "web-home",
+          "web-svc-qe"
+        ]
+      }
+    ],
+    "product_positioning": [],
+    "target_audiences": [
+      {
+        "name": "Enterprise platform and engineering teams",
+        "description": "[TO CONFIRM] Website: 'enterprise platform teams who need partners that understand both legacy modernization and AI integration.'",
+        "pain_points": [
+          "[TO CONFIRM] Vendors that send single-skilled specialists (AI people who do not understand legacy systems, or modernization teams who cannot integrate ML models)",
+          "[TO CONFIRM] Pilots and proofs of concept that never ship",
+          "[TO CONFIRM] Knowledge loss from team turnover"
+        ],
+        "goals": [
+          "[TO CONFIRM] Modernize legacy platforms incrementally",
+          "[TO CONFIRM] Put AI into production",
+          "[TO CONFIRM] Release faster with built-in quality"
+        ],
+        "preferred_channels": []
+      },
+      {
+        "name": "Industries served (website)",
+        "description": "Automotive; Education; Financial Services; Quick Service Restaurants (QSR); Retail & CPG. Healthcare also appears in our-story. [TO CONFIRM] confirm the target-industry list and priority.",
+        "pain_points": [],
+        "goals": [],
+        "preferred_channels": []
+      }
+    ],
+    "customer_personas": [],
+    "voice_and_tone": {
+      "voice_attributes": [
+        {
+          "name": "[TO CONFIRM] Confident and outcome-led",
+          "description": "Observed on the website: short declarative headlines and measurable-outcome phrasing.",
+          "do": [
+            "Lead with the business result",
+            "Use concrete, supported numbers"
+          ],
+          "dont": [
+            "Make unsupported superlatives"
+          ]
+        },
+        {
+          "name": "[TO CONFIRM] Practical and engineering-credible",
+          "description": "Observed: names concrete technologies and delivery practices; speaks to technical buyers.",
+          "do": [
+            "Name the approach or technology when evidence supports it"
+          ],
+          "dont": [
+            "Use empty buzzwords"
+          ]
+        }
+      ],
+      "tone_by_context": {}
+    },
+    "writing_style": {
+      "point_of_view": "[TO CONFIRM] Observed: 'we' for Evolutyz, 'you/your teams' for the reader",
+      "reading_level": null,
+      "spelling_variant": "[TO CONFIRM] Observed: US spelling ('modernization', 'optimization'); company is US-based",
+      "sentence_guidelines": [
+        "[TO CONFIRM] Observed: short headline sentences, then a supporting sentence with the outcome"
+      ],
+      "formatting_rules": [],
+      "grammar_rules": []
+    },
+    "preferred_terminology": [
+      {
+        "term": "Evolutyz",
+        "use_instead_of": [],
+        "definition": null,
+        "notes": "Company name is written 'Evolutyz' (capital E)."
+      },
+      {
+        "term": "Digital Product Engineering",
+        "use_instead_of": [],
+        "definition": null,
+        "notes": "[TO CONFIRM] service name exactly as on the website"
+      },
+      {
+        "term": "Data & AI Engineering",
+        "use_instead_of": [],
+        "definition": null,
+        "notes": "[TO CONFIRM] service name exactly as on the website"
+      },
+      {
+        "term": "Quality Engineering & Automation",
+        "use_instead_of": [],
+        "definition": null,
+        "notes": "[TO CONFIRM] service name exactly as on the website"
+      },
+      {
+        "term": "AI and Product Engineering partner",
+        "use_instead_of": [],
+        "definition": null,
+        "notes": "[TO CONFIRM] descriptor used in the website meta description; the page title uses 'AI & Product Engineering Partner'. Pick one."
+      }
+    ],
+    "banned_phrases": [],
+    "approved_claims": [],
+    "restricted_claims": [
+      {
+        "claim": "Any named-client result or metric (for example MOTOR, Domino's, Mastercard, Meijer, Wendy's, Aspen Dental, Keypath, Perdoceo, Vixxo, Affinitiv, Worthington, Delta Dental, Travogram)",
+        "restriction": "requires_legal_review",
+        "reason": "[TO CONFIRM] PROPOSED: client names and figures need documented client permission and a consistent source; the website contains conflicting figures (see website-inventory.md section 6)."
+      },
+      {
+        "claim": "Quotations or titles attributed to named client executives",
+        "restriction": "requires_legal_review",
+        "reason": "[TO CONFIRM] PROPOSED: requires the individual's and client's consent."
+      },
+      {
+        "claim": "Superlatives such as 'world's first', 'world's largest', 'award winning'",
+        "restriction": "requires_evidence",
+        "reason": "[TO CONFIRM] PROPOSED: no supporting evidence is on the website."
+      },
+      {
+        "claim": "Company statistics (38 AI systems in production, 2% vs 18% attrition, 7-8 year average partnership, 'since 2011')",
+        "restriction": "requires_evidence",
+        "reason": "[TO CONFIRM] PROPOSED: appear on the website without a source; confirm and record the source and date."
+      }
+    ],
+    "cta_guidelines": {
+      "principles": [
+        "[TO CONFIRM] Observed: invitations to talk and see proof, not hard sells"
+      ],
+      "approved_ctas": [
+        {
+          "text": "Get In Touch",
+          "context": "[TO CONFIRM] observed website CTA"
+        },
+        {
+          "text": "Let's Build Something Amazing",
+          "context": "[TO CONFIRM] observed website CTA heading"
+        },
+        {
+          "text": "Read Story",
+          "context": "[TO CONFIRM] observed case-study link text"
+        }
+      ],
+      "banned_ctas": [],
+      "placement_rules": []
+    },
+    "content_guidelines": {
+      "general_rules": [
+        "Every factual claim about Evolutyz or a client must be supported by approved evidence; never invent statistics, clients or quotes."
+      ],
+      "by_content_type": {},
+      "seo_rules": [],
+      "compliance_rules": [
+        "[TO CONFIRM] Client names, metrics and quotes need documented permission (see restricted claims)"
+      ],
+      "inclusive_language_rules": []
+    },
+    "visual_identity": {}
+  },
+  "source_references": [
+    {
+      "ref_id": "web-home",
+      "title": "Evolutyz website: home",
+      "uri": "https://www.evolutyz.com/",
+      "document_type": "WEBSITE_PAGE"
+    },
+    {
+      "ref_id": "web-our-story",
+      "title": "Evolutyz website: our story",
+      "uri": "https://www.evolutyz.com/our-story/",
+      "document_type": "WEBSITE_PAGE"
+    },
+    {
+      "ref_id": "web-svc-dpe",
+      "title": "Evolutyz website: Digital Product Engineering",
+      "uri": "https://www.evolutyz.com/services/digital-product-engineering",
+      "document_type": "WEBSITE_PAGE"
+    },
+    {
+      "ref_id": "web-svc-dai",
+      "title": "Evolutyz website: Data & AI Engineering",
+      "uri": "https://www.evolutyz.com/services/data-ai-engineering",
+      "document_type": "WEBSITE_PAGE"
+    },
+    {
+      "ref_id": "web-svc-qe",
+      "title": "Evolutyz website: Quality Engineering",
+      "uri": "https://www.evolutyz.com/services/quality-engineering",
+      "document_type": "WEBSITE_PAGE"
+    }
+  ]
+}
