@@ -124,6 +124,9 @@ class OpenRouterImageClient:
 
 
 # ------------------------------------------------------------------------------------------------ direct OpenAI
+DEFAULT_OPENAI_URL = "https://api.openai.com/v1"
+
+
 class OpenAIImageClient:
     provider = "openai"
 
@@ -132,7 +135,8 @@ class OpenAIImageClient:
         from openai import AsyncOpenAI
 
         self.model, self._size, self._quality = model, size, quality
-        self._client = AsyncOpenAI(api_key=api_key, base_url=base_url or None, timeout=timeout, max_retries=max_retries,
+        # An explicit URL always (see AnthropicClient): an empty OPENAI_BASE_URL in the environment must not become the base URL.
+        self._client = AsyncOpenAI(api_key=api_key, base_url=(base_url or "").strip() or DEFAULT_OPENAI_URL, timeout=timeout, max_retries=max_retries,
                                    http_client=http_client)
         self.usage = Usage()
 

@@ -130,6 +130,9 @@ def _retry_after(value: Optional[str]) -> Optional[int]:
 
 
 # ------------------------------------------------------------------------------------------------ direct Anthropic
+DEFAULT_ANTHROPIC_URL = "https://api.anthropic.com"
+
+
 class AnthropicClient:
     """Direct Anthropic Messages API (official SDK). Structured outputs constrain the answer to the JSON schema.
 
@@ -146,7 +149,9 @@ class AnthropicClient:
         from anthropic import AsyncAnthropic
 
         self.model, self._effort, self._max = model, (effort or "").strip().lower(), max_tokens
-        self._client = AsyncAnthropic(api_key=api_key, base_url=base_url or None, timeout=timeout, max_retries=max_retries,
+        # An explicit URL always: docker-compose passes ANTHROPIC_BASE_URL="" when unset, and the SDK would read that empty
+        # string from the environment as the base URL (every request then fails to connect).
+        self._client = AsyncAnthropic(api_key=api_key, base_url=(base_url or "").strip() or DEFAULT_ANTHROPIC_URL, timeout=timeout, max_retries=max_retries,
                                       http_client=http_client)
         self.usage = Usage()
 

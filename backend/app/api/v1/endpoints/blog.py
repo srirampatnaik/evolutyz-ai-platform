@@ -11,21 +11,28 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.blog_writer import BlogWriterAgent
 from app.core.auth import Principal, Role, require_roles
-from app.blog.export import to_html, to_markdown
+from app.core.config import settings
+from app.blog import image_slots
+from app.blog.export import collect_images, to_html, to_markdown, to_zip
+from app.blog.image_service import generate_slot
+from app.blog.jobs.runner import get_job_runner
+from app.brain import evaluation as evaluation_policy
+from app.brain.evaluation import NoEvaluationConstitutionError
 from app.brain.ingestion.storage import StorageError, get_storage
+from app.models.usage import UsageKind
+from app.quota import service as quota
 from app.core.exceptions import (
     ConflictError, DuplicateGenerationError, GenerationInProgressError, NoApprovedConstitutionError, NotFoundError,
     SeparationOfDutiesError,
 )
-from app.database.session import get_async_db
-from app.brain.constitution.service import ConstitutionService
+from app.database.session import AsyncSessionLocal, get_async_db
 from app.brain.retrieval import EvidenceQuery, build_evidence_statement
 from app.llm.client import LLMClient, get_llm_client, text_provider_status
 from app.llm.images import ImageClient, get_image_client, image_provider_status, sniff_image
 from app.models.blog import BlogDraft, DraftStatus
 from app.models.knowledge import Document, DocumentChunk
 from app.schemas.blog import (
-    BlogDraftCreate, BlogDraftEdit, BlogDraftRead, BlogDraftRegenerate, BlogDraftReview, BlogDraftSummary,
+    default_scope, BlogDraftCreate, ImageSlotCreate, ImageSlotPatch, BlogDraftEdit, BlogDraftRead, BlogDraftRegenerate, BlogDraftReview, BlogDraftSummary,
     ImageGenerateRequest,
 )
 
@@ -59,6 +66,7 @@ async def create_draft(body: BlogDraftCreate, user: Principal = Editor,   # auth
     """Generate a draft from approved, externally usable company evidence. Saved as DRAFT; never published.
 
     Accidental duplicates (double click, reload, retry) are refused with 409 instead of paying for a second generation."""
+    evaluation_policy.enforce_scope_policy(body.scope)
     fp = _fingerprint(user.user_id, body)
     if fp in _IN_FLIGHT:                       # check-and-mark with no await in between, so two requests cannot both pass
         raise GenerationInProgressError("This exact request is already being generated. Wait for it to finish.", {"retry": False})
@@ -71,35 +79,70 @@ async def create_draft(body: BlogDraftCreate, user: Principal = Editor,   # auth
         if recent is not None:
             raise DuplicateGenerationError("You just generated a draft from exactly this request.", {"existing_draft_id": str(recent.id)})
         body = body.model_copy(update={"topic": body.topic.strip(), "audience": body.audience.strip(), "brief": body.brief.strip()})
+        await quota.reserve_committed(AsyncSessionLocal, user.user_id, UsageKind.DRAFT_DIRECT, ref=fp[:32], exempt=Role.ADMIN in user.roles)
         return await BlogWriterAgent(db, llm).create_draft(body, user)
     finally:
         _IN_FLIGHT.discard(fp)
 
 
 @router.get("/readiness")
-async def readiness(scope: str = Query("corporate"), db: AsyncSession = Depends(get_async_db), _: Principal = AnyContentUser):
+async def readiness(scope: Optional[str] = Query(None), db: AsyncSession = Depends(get_async_db), _: Principal = AnyContentUser):
     """Can a real draft be written right now, and if not, why not? Safe to show in the UI: provider and model names and
     counts only, never a key."""
+    scope = scope or default_scope()
     text, image = text_provider_status(), image_provider_status()
     blockers = []
-    constitution = {"approved": False, "version": None}
-    try:
-        rules = await ConstitutionService(db).get_rules(scope)
-        constitution = {"approved": True, "version": rules.version}
-    except NoApprovedConstitutionError:
-        blockers.append({"code": "NO_APPROVED_CONSTITUTION", "message": "No approved Brand Constitution exists for this scope yet."})
-    q = EvidenceQuery.external_marketing(scope)
+    constitution = {"approved": False, "version": None, "status": None, "evaluation": False}
+    is_eval = evaluation_policy.is_evaluation_scope(scope)
+    if settings.EVALUATION_ONLY and not is_eval:
+        blockers.append({"code": "SCOPE_NOT_ALLOWED", "message": "This Early Access environment only works with the evaluation knowledge set."})
+    else:
+        try:
+            rules, info = await evaluation_policy.get_generation_rules(db, scope)
+            constitution = {"approved": rules.approval_status == "APPROVED", "version": rules.version, "status": rules.approval_status,
+                            "evaluation": info.evaluation}
+        except NoEvaluationConstitutionError:
+            blockers.append({"code": "NO_EVALUATION_CONSTITUTION", "message": "No proposed Brand Constitution has been authorized for evaluation yet."})
+        except NoApprovedConstitutionError:
+            blockers.append({"code": "NO_APPROVED_CONSTITUTION", "message": "No approved Brand Constitution exists for this scope yet."})
+    q = evaluation_policy.evidence_query(scope)
     q.validate()
     base = build_evidence_statement(q).with_only_columns(DocumentChunk.id.label("chunk_id"), Document.id.label("doc_id")) \
         .order_by(None).limit(None).offset(None).subquery()
     chunks, docs = (await db.execute(select(func.count(base.c.chunk_id), func.count(distinct(base.c.doc_id))))).one()
     if not docs:
-        blockers.append({"code": "NO_APPROVED_KNOWLEDGE", "message": "No approved, externally usable company knowledge exists yet."})
+        blockers.append({"code": "NO_EVALUATION_KNOWLEDGE" if is_eval else "NO_APPROVED_KNOWLEDGE",
+                         "message": ("No public sample knowledge has been authorized for evaluation yet." if is_eval
+                                     else "No approved, externally usable company knowledge exists yet.")})
     if not text["configured"]:
         blockers.append({"code": "LLM_NOT_CONFIGURED", "message": "The writing model is not configured (missing API key)."})
-    return {"scope": scope, "text_model": text, "image_model": image, "constitution": constitution,
+    return {"scope": scope, "evaluation": is_eval, "text_model": text, "image_model": image, "constitution": constitution,
             "evidence": {"approved_documents": docs, "approved_chunks": chunks},
-            "can_generate": not blockers, "can_generate_images": bool(image["configured"]), "blockers": blockers}
+            "can_generate": not blockers, "can_generate_images": bool(image["configured"]), "blockers": blockers,
+            "visual": _visual_info(bool(image["configured"]))}
+
+
+@router.get("/usage")
+async def usage(db: AsyncSession = Depends(get_async_db), user: Principal = AnyContentUser):
+    """Remaining generations / rewrites / image calls for the signed-in user, and the shared monthly budgets."""
+    return await quota.summary(db, user.user_id)
+
+
+def _visual_info(images_ready: bool) -> dict:
+    """What a generation will do and (only if an admin configured prices) what it may cost. No price is ever hard-coded."""
+    cap = image_slots.image_cap()
+    text_usd, image_usd = settings.TEXT_COST_ESTIMATE_USD, settings.IMAGE_COST_ESTIMATE_USD
+    modes = []
+    for mode, label in (("TEXT_ONLY", "Text only"), ("HERO_ONLY", "Hero image only"), ("FULL", "Complete blog with visuals")):
+        n = image_slots.mode_budget(mode)
+        est = None
+        if text_usd is not None and (n == 0 or image_usd is not None):
+            est = round(float(text_usd) + n * float(image_usd or 0), 2)
+        modes.append({"mode": mode, "label": label, "max_images": n, "text_calls": 2, "max_estimated_usd": est,
+                      "available": n == 0 or images_ready})
+    return {"max_images": cap, "default_mode": "FULL", "modes": modes,
+            "estimates_configured": text_usd is not None and image_usd is not None,
+            "note": "The image count is a maximum: the writer only suggests images that help the article."}
 
 
 @router.get("/drafts", response_model=List[BlogDraftSummary])
@@ -113,7 +156,10 @@ async def list_drafts(status_: Optional[DraftStatus] = Query(None, alias="status
 
 @router.get("/drafts/{draft_id}", response_model=BlogDraftRead)
 async def get_draft(draft_id: uuid.UUID, db: AsyncSession = Depends(get_async_db), _: Principal = AnyContentUser):
-    return await _get(db, draft_id)
+    draft = await _get(db, draft_id)
+    if any(x.get("state") == "generating" for x in (draft.image_suggestions or [])):
+        get_job_runner().ensure_sweeper()                       # an interrupted image call is noticed even if the process restarted
+    return draft
 
 
 @router.post("/drafts/{draft_id}/review", response_model=BlogDraftRead)
@@ -123,6 +169,10 @@ async def review_draft(draft_id: uuid.UUID, body: BlogDraftReview, db: AsyncSess
     draft = await _get(db, draft_id, lock=True)
     if draft.status != DraftStatus.DRAFT.value:
         raise ConflictError("Only drafts awaiting review can be reviewed.", {"status": draft.status})
+    if body.decision == "APPROVE" and evaluation_policy.is_evaluation_scope(draft.scope_key):
+        raise evaluation_policy.EvaluationDraftNotApprovableError(
+            "Evaluation drafts are written from unapproved sample knowledge and a proposed Brand Constitution, so they cannot be approved "
+            "for publication. Reject with feedback, or ask for a rewrite.", {"scope": draft.scope_key})
     if draft.created_by == user.user_id:
         raise SeparationOfDutiesError("The requester of a draft cannot review it.", {"user": user.user_id})
     draft.status = DraftStatus.APPROVED.value if body.decision == "APPROVE" else DraftStatus.REJECTED.value
@@ -152,20 +202,32 @@ async def regenerate_draft(draft_id: uuid.UUID, body: BlogDraftRegenerate, user:
     """Rewrite a DRAFT using editor/reviewer feedback. Evidence is re-retrieved under the same governance rules."""
     draft = await _get(db, draft_id, lock=True)
     _require_open(draft, "regenerated")
+    if any(x.get("state") == "generating" for x in (draft.image_suggestions or [])):
+        e = ConflictError("An image is still being generated for this draft. Wait for it to finish before rewriting.")
+        e.code = "IMAGE_ALREADY_GENERATING"
+        raise e
+    await quota.reserve_committed(AsyncSessionLocal, user.user_id, UsageKind.REWRITE, ref=str(draft_id), exempt=Role.ADMIN in user.roles)
     return await BlogWriterAgent(db, llm).regenerate(draft, body.feedback, user)
 
 
 @router.get("/drafts/{draft_id}/export")
-async def export_draft(draft_id: uuid.UUID, format: Literal["markdown", "html"] = "markdown",
+async def export_draft(draft_id: uuid.UUID, format: Literal["markdown", "html", "zip"] = "markdown",
                        db: AsyncSession = Depends(get_async_db), _: Principal = AnyContentUser):
-    """Download the draft. Export never publishes anything; non-approved drafts carry a visible 'not approved' marker."""
+    """Download the draft WITH its generated images (HTML: embedded; Markdown: images/ references; ZIP: everything).
+    Export never publishes anything; non-approved drafts carry a visible 'not approved' marker."""
     draft = await _get(db, draft_id)
     name = f"blog-draft-{str(draft.id)[:8]}"
+    if format == "zip":
+        data, warnings = await asyncio.to_thread(to_zip, draft)
+        return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}.zip"',
+                                                                     "X-Export-Warnings": str(len(warnings))})
+    images, warnings = await asyncio.to_thread(collect_images, draft)
+    headers_extra = {"X-Export-Warnings": str(len(warnings)), "X-Export-Images": str(len(images))}
     if format == "html":
-        return Response(to_html(draft), media_type="text/html; charset=utf-8",
-                        headers={"Content-Disposition": f'attachment; filename="{name}.html"'})
-    return Response(to_markdown(draft), media_type="text/markdown; charset=utf-8",
-                    headers={"Content-Disposition": f'attachment; filename="{name}.md"'})
+        return Response(to_html(draft, images, warnings), media_type="text/html; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}.html"', **headers_extra})
+    return Response(to_markdown(draft, images, warnings), media_type="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}.md"', **headers_extra})
 
 
 IMAGE_STYLE = ("Editorial illustration for a B2B technology blog. No text, no logos, no real people or brand marks. ")
@@ -175,27 +237,104 @@ IMAGE_STYLE = ("Editorial illustration for a B2B technology blog. No text, no lo
 async def generate_image(draft_id: uuid.UUID, index: int, body: ImageGenerateRequest = ImageGenerateRequest(),
                          user: Principal = Editor, db: AsyncSession = Depends(get_async_db),
                          images: ImageClient = Depends(get_image_client)):
-    """Generate the image for one suggestion. The file is stored in the knowledge storage volume (not in PostgreSQL)."""
-    draft = await _get(db, draft_id, lock=True)
+    """Generate (or regenerate / retry) the image of one slot. Explicit user action; the slot state is persisted before the paid
+    call, the call is shielded from client disconnects, and a timeout is recorded as UNCERTAIN (possibly billed)."""
+    draft = await _get(db, draft_id)
     _require_open(draft, "given images")
-    suggestions = list(draft.image_suggestions or [])
-    if not 0 <= index < len(suggestions):
+    await db.rollback()                                        # release the read transaction: the paid call must not sit inside it
+    exempt = Role.ADMIN in user.roles
+
+    async def reserve(session):                                # runs inside phase A: committed together with the 'generating' slot
+        await quota.reserve(session, user.user_id, UsageKind.IMAGE_RETRY, ref=f"{draft_id}:{index}", exempt=exempt)
+
+    task = asyncio.ensure_future(generate_slot(draft_id, index, user.user_id, body.prompt, images, AsyncSessionLocal, reserve=reserve))
+    get_job_runner().track(task)                               # SIGTERM cancels it cleanly (slot recorded as uncertain)
+    get_job_runner().ensure_sweeper()
+    await asyncio.shield(task)
+    db.expire_all()
+    return await _get(db, draft_id)
+
+
+async def _slot_edit(db: AsyncSession, draft_id: uuid.UUID, index: int):
+    draft = await _get(db, draft_id, lock=True)
+    _require_open(draft, "changed")
+    slots = image_slots.upgrade_all(list(draft.image_suggestions or []))
+    if not 0 <= index < len(slots):
         raise NotFoundError("No such image suggestion.", {"index": index})
-    prompt = (body.prompt or suggestions[index].get("prompt") or "").strip()
-    if len(prompt) < 5:
-        raise ConflictError("This suggestion has no usable prompt; supply one.")
-    data = await images.generate(IMAGE_STYLE + prompt)
-    ext, ctype = sniff_image(data)
-    key = f"blog-images/{draft.id}/{index}-{uuid.uuid4().hex[:12]}.{ext}"
-    try:
-        get_storage().put(key, data)
-    except StorageError as exc:
-        raise ConflictError("The image could not be stored.", {"error": str(exc)})
-    item = dict(suggestions[index])
-    item["asset"] = {"key": key, "content_type": ctype, "model": images.model, "provider": getattr(images, "provider", None), "prompt_used": prompt,
-                     "generated_at": datetime.now(timezone.utc).isoformat(), "generated_by": user.user_id, "bytes": len(data)}
-    suggestions[index] = item
-    draft.image_suggestions = suggestions
+    if slots[index].get("state") == "generating":
+        e = ConflictError("This image is being generated right now.", {"index": index})
+        e.code = "IMAGE_ALREADY_GENERATING"
+        raise e
+    return draft, slots
+
+
+@router.patch("/drafts/{draft_id}/images/{index}", response_model=BlogDraftRead)
+async def update_image_slot(draft_id: uuid.UUID, index: int, body: ImageSlotPatch, db: AsyncSession = Depends(get_async_db), user: Principal = Editor):
+    """Reassign an image to another section / make it the hero, or edit its prompt, alt text and caption. Never calls a provider."""
+    draft, slots = await _slot_edit(db, draft_id, index)
+    headings = image_slots.article_headings(draft.body_markdown)
+    s = slots[index]
+    patch = body.model_dump(exclude_unset=True)
+    if "role" in patch and patch["role"] != s.get("role"):
+        if patch["role"] == "hero":
+            for other in slots:                                # one hero: the previous one becomes a (still placed) section image
+                if other is not s and other.get("role") == "hero":
+                    other["role"] = "section"
+        s["role"] = patch["role"]
+        if s["role"] == "hero":
+            s["after_heading"] = ""
+    if "after_heading" in patch and s["role"] == "section":
+        want = (patch["after_heading"] or "").strip()
+        match = next((h for h in headings if image_slots.norm(h) == image_slots.norm(want)), None) if want else ""
+        if want and match is None:
+            raise NotFoundError("That section heading is not in the article.", {"after_heading": want})
+        s["after_heading"] = match or ""
+    for k in ("prompt", "alt_text", "caption"):
+        if k in patch and patch[k] is not None:
+            s[k] = patch[k].strip()
+    draft.image_suggestions = image_slots.refresh_placement(slots, headings)
+    await db.commit()
+    return draft
+
+
+@router.delete("/drafts/{draft_id}/images/{index}", response_model=BlogDraftRead)
+async def remove_image(draft_id: uuid.UUID, index: int, mode: Literal["asset", "slot"] = "asset", db: AsyncSession = Depends(get_async_db),
+                       user: Principal = Editor):
+    """mode=asset removes only the picture (the concept stays and can be generated again); mode=slot removes the concept too.
+    The stored file is kept for audit; only the reference is removed."""
+    draft, slots = await _slot_edit(db, draft_id, index)
+    if mode == "slot":
+        del slots[index]
+    else:
+        s = slots[index]
+        s.update(state="none", error_code=None, uncertain=False)
+        s.pop("asset", None)
+    draft.image_suggestions = slots
+    await db.commit()
+    return draft
+
+
+@router.post("/drafts/{draft_id}/images", response_model=BlogDraftRead, status_code=status.HTTP_201_CREATED)
+async def add_image_slot(draft_id: uuid.UUID, body: ImageSlotCreate, db: AsyncSession = Depends(get_async_db), user: Principal = Editor):
+    """Add an image concept (no generation). The cap of generated images is enforced when it is generated."""
+    draft = await _get(db, draft_id, lock=True)
+    _require_open(draft, "changed")
+    slots = image_slots.upgrade_all(list(draft.image_suggestions or []))
+    if len(slots) >= image_slots.MAX_SLOTS:
+        raise ConflictError(f"A draft can hold at most {image_slots.MAX_SLOTS} image concepts.")
+    headings = image_slots.article_headings(draft.body_markdown)
+    after = ""
+    if body.role == "section" and body.after_heading:
+        after = next((h for h in headings if image_slots.norm(h) == image_slots.norm(body.after_heading)), None)
+        if after is None:
+            raise NotFoundError("That section heading is not in the article.", {"after_heading": body.after_heading})
+    if body.role == "hero":
+        for other in slots:
+            if other.get("role") == "hero":
+                other["role"] = "section"
+    slots.append({"id": image_slots.new_id(), "role": body.role, "placement": "Article header" if body.role == "hero" else f"After “{after}”" if after else "",
+                  "after_heading": after, "alt_text": body.alt_text.strip(), "caption": "", "prompt": body.prompt.strip(), "state": "none", "attempts": 0})
+    draft.image_suggestions = image_slots.refresh_placement(slots, headings)
     await db.commit()
     return draft
 
@@ -208,7 +347,8 @@ async def get_image(draft_id: uuid.UUID, index: int, db: AsyncSession = Depends(
     if not asset:
         raise NotFoundError("No generated image for this suggestion.", {"index": index})
     try:
-        data = get_storage().get(asset["key"])
+        data = await asyncio.to_thread(get_storage().get, asset["key"])
     except StorageError:
         raise NotFoundError("The stored image is missing.")
-    return Response(data, media_type=asset["content_type"], headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600"})
+    return Response(data, media_type=asset["content_type"], headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600",
+                                                                     "Content-Security-Policy": "default-src 'none'; sandbox"})

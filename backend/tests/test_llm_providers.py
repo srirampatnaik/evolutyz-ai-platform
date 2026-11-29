@@ -388,3 +388,22 @@ def test_no_provider_secret_is_a_pydantic_field_that_any_schema_returns():
 
     names = " ".join(BlogDraftRead.model_fields)
     assert "api_key" not in names and "secret" not in names.lower() and "password" not in names.lower() and "token" not in names.lower()
+
+
+# ======================================================================================== empty base-URL environment variables
+def test_an_empty_base_url_in_the_environment_never_becomes_the_base_url(monkeypatch):
+    """docker-compose passes ANTHROPIC_BASE_URL= and OPENAI_BASE_URL= (empty) when they are unset; the SDKs read the environment."""
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "")
+    monkeypatch.setenv("OPENAI_BASE_URL", "")
+    for url in (None, "", "   "):
+        assert str(AnthropicClient(KEY, "claude-sonnet-5-5", base_url=url)._client.base_url).rstrip("/") == "https://api.anthropic.com"
+        assert str(OpenAIImageClient(OAI_KEY, "gpt-image-2.5-flare", base_url=url)._client.base_url).rstrip("/") == "https://api.openai.com/v1"
+    assert str(AnthropicClient(KEY, "m", base_url="https://proxy.example/anthropic")._client.base_url).startswith("https://proxy.example")   # explicit values still win
+
+
+def test_the_factories_use_the_official_urls_when_the_settings_are_empty(monkeypatch):
+    configure(monkeypatch, LLM_PROVIDER="anthropic", ANTHROPIC_API_KEY=KEY, IMAGE_PROVIDER="openai", OPENAI_API_KEY=OAI_KEY)
+    monkeypatch.setattr(settings, "ANTHROPIC_BASE_URL", "")
+    monkeypatch.setattr(settings, "OPENAI_BASE_URL", "")
+    assert str(get_llm_client()._client.base_url).rstrip("/") == "https://api.anthropic.com"
+    assert str(get_image_client()._client.base_url).rstrip("/") == "https://api.openai.com/v1"
