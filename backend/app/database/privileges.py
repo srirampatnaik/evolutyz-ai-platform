@@ -211,6 +211,8 @@ def check_catalog(conn: Connection) -> List[str]:
             "       a.privilege_type AS priv "
             "FROM pg_default_acl d, LATERAL aclexplode(d.defaclacl) a "
             "WHERE d.defaclnamespace IN (0, 'public'::regnamespace)")):
+        if row.creator == "cloud_admin" and row.grantee == "neon_superuser":
+            continue                                                # Neon's own platform ACL on objects Neon creates; none of ours
         if row.grantee != row.creator:                              # the creator's own entry is implicit
             actual_defaults.add((row.creator, row.kind, row.grantee, row.priv))
     for extra in sorted(actual_defaults - EXPECTED_DEFAULT_ACL):

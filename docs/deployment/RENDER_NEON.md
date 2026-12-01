@@ -87,11 +87,11 @@ Generated images must live outside Render (its disk is erased at every restart).
 
 Steps:
 
-1. In the project, select the **production** branch and open the **Object storage** tab → **New bucket**. Name `evolutyz-images`, access level **private**, **Create**.
+1. In the project, select the **production** branch and open the **Object storage** tab → **New bucket**. Name `evolutyz-ai-hub` (the live bucket), access level **private**, **Create**.
 2. Credentials: click **Connect** → **Storage** tab → client **S3 client**. Copy `AWS_ENDPOINT_URL_S3` (this is `S3_ENDPOINT_URL`), `AWS_REGION` (`us-east-2`), `AWS_ACCESS_KEY_ID` and
    **Reveal credential** for `AWS_SECRET_ACCESS_KEY`. (Alternative: **Settings → Credentials → Create credential**, name it, tick `storage:read` and `storage:write`.)
    The secret is a password: put it only in your private file and later in Render.
-3. Add to `~/.config/evolutyz/hosted.env`: `S3_ENDPOINT_URL`, `S3_BUCKET=evolutyz-images`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_REGION=us-east-2`.
+3. Add to `~/.config/evolutyz/hosted.env`: `S3_ENDPOINT_URL`, `S3_BUCKET=evolutyz-ai-hub`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_REGION=us-east-2`.
 4. Do **not** create child branches of the production branch: their credentials and bucket contents are copy-on-write views of it, and a reset discards bucket changes.
 
 Neon states: downloads count toward the project's 5 GB monthly transfer allowance shared with Postgres; deletes are soft; lifecycle rules and versioning are stored but not enforced.
@@ -110,33 +110,39 @@ If this fails with an error code (for example `AccessDenied` or `InvalidAccessKe
 
 ## 4. Provision the database roles and run the migrations
 
-The application never connects as the owner. Three roles exist (same model as local development): `evolutyz_owner` (owns the tables,
-cannot log in), `evolutyz_migrator` (runs migrations from your computer only) and `evolutyz_app` (the hosted service: only the grants
-listed in `backend/app/database/privileges.py`). Neon has no superuser, so use the Neon variant of the provisioning script.
+The application never connects as the owner. Three roles exist: `evolutyz_owner` (owns the tables, cannot log in), `evolutyz_migrator` (runs migrations from your computer only) and
+`evolutyz_app` (the hosted service: only the grants in `backend/app/database/privileges.py`). Neon has no superuser, so use the Neon variant of the provisioning script.
+
+**No `psql` installed?** Use the one inside Docker (Docker Desktop must be running). Define this helper once per terminal window:
 
 ```bash
-source ~/.config/evolutyz/hosted.env
 cd <repository>
+neonpsql() { docker run --rm -i -v "$PWD/db:/db:ro" -e EVOLUTYZ_MIGRATOR_PASSWORD -e EVOLUTYZ_APP_PASSWORD pgvector/pgvector:pg16 psql "$@"; }
+source ~/.config/evolutyz/hosted.env
 
-# 1) roles, ownership, default privileges (run as the Neon owner; idempotent; has no passwords in it)
-psql "$NEON_OWNER_DIRECT_URL" -v ON_ERROR_STOP=1 -f db/neon/provision_roles.sql
+# 0) once: derive the other connection strings from the one Neon shows you (nothing secret is printed)
+python3 scripts/hosted/neon_urls.py save
+
+# 1) roles, ownership, default privileges (run as the Neon owner; idempotent; no passwords in the file)
+neonpsql "$NEON_OWNER_DIRECT_URL" -v ON_ERROR_STOP=1 -f /db/neon/provision_roles.sql
 
 # 2) set the two login passwords from your environment (the values never appear on the command line)
-psql "$NEON_OWNER_DIRECT_URL" -v ON_ERROR_STOP=1 -q -f db/neon/set_role_passwords.sql
+neonpsql "$NEON_OWNER_DIRECT_URL" -v ON_ERROR_STOP=1 -q -f /db/neon/set_role_passwords.sql
 
 # 3) migrate over the DIRECT connection as the migrator (it assumes the owner role per session)
+source ~/.config/evolutyz/hosted.env        # now also contains MIGRATION_DATABASE_URL and MIGRATION_ROLE
 cd backend && source .venv/bin/activate
-export MIGRATION_DATABASE_URL="postgresql://evolutyz_migrator:${EVOLUTYZ_MIGRATOR_PASSWORD}@<direct-host>/<database>?sslmode=require"
-export MIGRATION_ROLE=evolutyz_owner
-alembic upgrade head
-python -m app.database.privileges      # must print OK: exactly the allowed privileges, nothing more
+alembic upgrade head                        # runs 0001 ... 0015
+python -m app.database.privileges           # must print: privilege check passed
 ```
 
-Why direct for migrations: the pooler (PgBouncer in transaction mode) does not keep `SET ROLE` or session state between statements.
-The hosted service uses the pooled host; that combination was tested (section 15).
+Why direct for migrations: the pooler (PgBouncer in transaction mode) does not keep `SET ROLE` or session state between statements. The hosted service uses the pooled host; that combination was tested (section 15).
 
-The new tables added by this work (`users`, `auth_tokens`, `user_sessions`, `auth_events`, `auth_rate_events`, `usage_events`,
-`evaluation_authorizations`; migrations 0013 and 0014) are purely additive.
+The tables added for the hosted product (`users`, `auth_tokens`, `user_sessions`, `auth_events`, `auth_rate_events`, `usage_events`, `evaluation_authorizations`, `feedback_notes`; migrations 0013 to 0015) are purely additive.
+
+**Rotating database passwords** (for example after one was shown in a screenshot): reset the owner password in Neon (**Roles & Databases**), update `NEON_OWNER_DIRECT_URL`;
+for the other two, put new 64-hex values in `EVOLUTYZ_MIGRATOR_PASSWORD` and `EVOLUTYZ_APP_PASSWORD`, run step 2, then `python3 scripts/hosted/neon_urls.py save`
+(it replaces the derived URLs), run the privilege check, and update `DATABASE_URL` on Render.
 
 ## 5. Render service
 
@@ -287,7 +293,7 @@ Neon Free keeps only ~6 hours of history and no scheduled backups. Make your own
 
 ```bash
 source ~/.config/evolutyz/hosted.env
-pg_dump "$NEON_OWNER_DIRECT_URL" -Fc -f evolutyz-$(date +%F).dump
+docker run --rm -v "$PWD:/out" pgvector/pgvector:pg16 sh -c 'pg_dump "$0" -Fc -f /out/evolutyz-'$(date +%F)'.dump' "$NEON_OWNER_DIRECT_URL"       # or: pg_dump ... if you have it installed
 gpg --symmetric --cipher-algo AES256 evolutyz-$(date +%F).dump && rm evolutyz-$(date +%F).dump     # keep the .gpg off this machine too
 # images (S3 API, path-style):
 AWS_ACCESS_KEY_ID=$S3_ACCESS_KEY AWS_SECRET_ACCESS_KEY=$S3_SECRET_KEY aws s3 sync "s3://$S3_BUCKET" ./bucket-backup --endpoint-url "$S3_ENDPOINT_URL"
