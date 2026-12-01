@@ -19,6 +19,12 @@ services:
       - {key: EVALUATION_ONLY, value: "true"}
       - {key: EVALUATION_SCOPE, value: "product:eval-early-access"}
       - {key: QUOTAS_ENABLED, value: "true"}
+      - {key: QUOTA_USER_JOBS_PER_DAY, value: "5"}
+      - {key: QUOTA_USER_REWRITES_PER_DAY, value: "10"}
+      - {key: QUOTA_USER_IMAGE_RETRIES_PER_DAY, value: "10"}
+      - {key: QUOTA_GLOBAL_JOBS_PER_MONTH, value: "150"}
+      - {key: QUOTA_GLOBAL_REWRITES_PER_MONTH, value: "300"}
+      - {key: QUOTA_GLOBAL_IMAGE_CALLS_PER_MONTH, value: "500"}
       - {key: KNOWLEDGE_STORAGE_BACKEND, value: s3}
       - {key: LLM_PROVIDER, value: anthropic}
       - {key: IMAGE_PROVIDER, value: openai}
@@ -29,7 +35,7 @@ services:
       - {key: DB_MAX_OVERFLOW, value: "2"}
       - {key: SESSION_IDLE_MINUTES, value: "20160"}      # private-link users stay signed in 14 days of inactivity ...
       - {key: SESSION_ABSOLUTE_HOURS, value: "720"}      # ... and at most 30 days; an administrator can issue a new private link any time
-      - {key: TRUSTED_XFF_INDEX, value: "0"}        # set after the first deploy, see docs/deployment/RENDER_NEON.md (client address)
+      - {key: TRUSTED_XFF_INDEX, value: "3"}        # verified on the live service (3 proxy-appended entries; forged ones stay to the left), guide 5.4
       # ---- generated once by Render ----
       - {key: SESSION_SECRET, generateValue: true}
       # ---- secrets: typed into the dashboard ----

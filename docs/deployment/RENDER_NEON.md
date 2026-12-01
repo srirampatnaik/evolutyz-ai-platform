@@ -187,6 +187,8 @@ per 15 minutes still applies, so nobody can be locked out by strangers). After s
 `https://<service>/api/v1/admin/client-info` in the browser, compare `x_forwarded_for` with your own public address (search "what is my IP"), and set `TRUSTED_XFF_INDEX`
 to the position **from the right** of your address (usually `1` or `2`). Then `client_ip_used_for_rate_limits` must equal your address.
 
+Verified on `evolutyz-nexus`: `X-Forwarded-For` arrives with 3 entries, the visitor's address third from the right, and forged entries are added to the left of it, so `TRUSTED_XFF_INDEX=3` (set in `render.yaml`). Re-verify, including with forged headers, if the hosting chain changes (custom domain, extra proxy).
+
 ## 6. Your owner account
 
 From your computer (this uses the restricted `evolutyz_app` credentials, nothing more):
@@ -245,8 +247,8 @@ shown **once**: send it to that person privately. They open it, see "Welcome, <n
 * **Staying signed in.** Sessions last 14 days of inactivity and at most 30 days.
 * **Guest feedback** appears in your account menu → **Owner settings** → *Feedback from reviewers*. There you also find the evaluation knowledge, a read-only view of the **usage limits**, and
   (under *Advanced*) per-person roles, reset links and sign-out controls.
-* **Usage limits** (defaults: 2 articles per person per day, 3 images per article, 3 rewrites and 4 extra images a day; shared monthly budgets 60 / 60 / 150) are service settings:
-  change the `QUOTA_*` variables in Render → Environment (Appendix) and redeploy. The hard spending caps live in your Anthropic and OpenAI consoles.
+* **Usage limits** (hosted values: 5 articles, 10 rewrites and 10 extra images per person per day, up to 3 images per article; shared monthly budgets of 150 articles, 300 rewrites and 500 image generations) are service settings:
+  change the `QUOTA_*` values in `render.yaml` (and in Render → Environment) and redeploy. The hard spending caps live in your Anthropic and OpenAI consoles.
 
 The slim notice at the top of every page reads: *"Early access. Generated content and proposed company knowledge are for evaluation and need review before publication."*
 
@@ -318,7 +320,7 @@ Within the last ~6 hours you can instead use Neon's **Instant restore** (project
 | Neon compute 100 CU-hours / month | Neon Console → Billing / Usage | Idle service = no queries = database asleep. **Do not add an uptime monitor / pinger**: it would keep Render and Neon awake all month. |
 | Neon storage 1 GB | Console → Usage | The whole evaluation set is a few MB; only drafts and job history grow (KB per article). |
 | Neon transfer 5 GB / month (shared with Object Storage) | Console → Usage | Each image view is one download (~1-2 MB). |
-| Neon Object Storage 5 GB | Console → Storage | ~1-2 MB per image; 150 image calls a month is well under 1 GB. |
+| Neon Object Storage 5 GB | Console → Storage | ~1-2 MB per image; the full 500 image generations a month can add about 0.5-1 GB each month, so check usage monthly. |
 | Render 750 instance hours | Render → Billing → Usage | One service that sleeps when idle stays far below it. |
 | Render build/pipeline minutes | Render → Billing | `autoDeploy: false`: you decide when to build. |
 | Your AI spend | Anthropic and OpenAI consoles | Set the **hard monthly spend limit there**; the in-app limits are a second line of defence. |
