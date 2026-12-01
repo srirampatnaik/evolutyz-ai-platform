@@ -192,12 +192,11 @@ to the position **from the right** of your address (usually `1` or `2`). Then `c
 From your computer (this uses the restricted `evolutyz_app` credentials, nothing more):
 
 ```bash
-source ~/.config/evolutyz/hosted.env
-cd backend && source .venv/bin/activate
-export DATABASE_URL='<the same pooled evolutyz_app string as on Render>'
-export PUBLIC_BASE_URL='https://<service>.onrender.com'
-python -m app.auth.bootstrap --email you@evolutyz.com --name "Your Name" --invite
+bash scripts/hosted/create_owner.sh --check      # creates nothing
+bash scripts/hosted/create_owner.sh              # asks for your work e-mail and name
 ```
+
+(The app refuses an `https` site address without the hosted safeguards, so the helper runs it with them, from an empty directory so no local `.env` applies.)
 
 It prints a one-time link (`…/invite#t=…`). Open it, choose a password (12+ characters), and you are signed in as the **Workspace owner**. The owner account is
 created with the access it needs to use the product normally: it manages sharing and settings **and** can write and review content (a person still cannot review
