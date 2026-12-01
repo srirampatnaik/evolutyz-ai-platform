@@ -3,7 +3,7 @@
 # Secrets are NOT stored here: every `sync: false` value is typed into the Render dashboard (it is shown once and kept encrypted there).
 services:
   - type: web
-    name: evolutyz-early-access
+    name: evolutyz-nexus
     runtime: docker
     plan: free                       # 512 MB RAM, 0.1 CPU, spins down after 15 min idle (about 1 min to wake up)
     region: ohio                     # same area as the Neon project (AWS us-east-2, Ohio). Cannot be changed after creation.

@@ -156,14 +156,14 @@ open **https://github.com/apps/render/installations/new** and grant access to th
 
 **5.3 Create the service from the Blueprint.**
 1. Dashboard → **New + → Blueprint**.
-2. Click **Connect** next to your repository; give it a name (`evolutyz-early-access`) and pick the branch to deploy (Blueprint path stays `render.yaml`).
+2. Click **Connect** next to your repository; give it a name (`evolutyz-nexus`) and pick the branch to deploy (Blueprint path stays `render.yaml`).
 3. Render lists the planned change: **one Web Service, plan Free, region Ohio**. If it shows anything paid (a database, a Key Value store, a non-free plan), **stop**:
    nothing in `render.yaml` should cause that.
 4. It prompts for each secret (marked `sync: false`). Type them in; they are stored encrypted by Render and never in the repository:
 
 | Variable | Value |
 |---|---|
-| `PUBLIC_BASE_URL` | `https://evolutyz-early-access.onrender.com` (your best guess; you fix it after step 6 if Render picked a different name). No trailing slash. |
+| `PUBLIC_BASE_URL` | `https://evolutyz-nexus.onrender.com` (your best guess; you fix it after step 6 if Render picked a different name). No trailing slash. |
 | `DATABASE_URL` | Neon **pooled** string for **`evolutyz_app`**: `postgresql://evolutyz_app:<EVOLUTYZ_APP_PASSWORD>@<pooled-host>/neondb?sslmode=require` |
 | `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_REGION` | from section 3 |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | the dedicated keys (spend limits already set in each provider console) |
