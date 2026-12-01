@@ -24,7 +24,8 @@ def main() -> int:
     env = dict(os.environ)
     api = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", API_PORT, "--workers", "1",
-         "--no-server-header", "--no-access-log", "--timeout-keep-alive", "30", "--timeout-graceful-shutdown", str(int(max(5, GRACE - 5)))],
+         "--no-server-header", "--no-access-log", "--no-proxy-headers",     # client address is decided only by TRUSTED_XFF_INDEX (auth/web.py)
+         "--timeout-keep-alive", "30", "--timeout-graceful-shutdown", str(int(max(5, GRACE - 5)))],
         cwd="/app/backend", env=env)
     web_env = {**env, "PORT": PORT, "HOSTNAME": "0.0.0.0", "BACKEND_INTERNAL_PORT": API_PORT,
                "NODE_OPTIONS": env.get("NODE_OPTIONS", "--max-old-space-size=160")}

@@ -11,7 +11,6 @@ services:
     dockerContext: .
     healthCheckPath: /health         # light probe: never opens a database connection
     autoDeployTrigger: "off"         # deploy deliberately (a build uses free pipeline minutes)
-    maxShutdownDelaySeconds: 30      # SIGTERM -> SIGKILL window; the supervisor stops cleanly within 25 s
     envVars:
       # ---- fixed (not secret) ----
       - {key: DEPLOYMENT_MODE, value: hosted}

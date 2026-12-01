@@ -178,7 +178,7 @@ interrupted jobs by lease, and serves. It starts **no** Redis, Celery, Beat or b
 
 Free-plan facts (Render documentation, 2026-11-29): 512 MB RAM, 0.1 CPU, 750 free instance hours per month for the workspace (one always-on service fits; do not
 add a second free service), spin-down after 15 minutes without inbound traffic (about one minute to wake), no persistent disk, may be restarted at any time,
-outbound SMTP blocked (the app sends no e-mail), SIGTERM then SIGKILL after 30 seconds (the Blueprint sets 30). Pre-deploy commands are not available on Free
+outbound SMTP blocked (the app sends no e-mail), SIGTERM then SIGKILL after 30 seconds (Render's default; Free services cannot set `maxShutdownDelaySeconds`). Pre-deploy commands are not available on Free
 instances, which is why migrations run from your computer. Region cannot be changed after creation.
 
 **5.4 Client address (one setting to verify).** Per-address rate limits need the visitor's real address; **Render's documentation does not describe its forwarded-address
