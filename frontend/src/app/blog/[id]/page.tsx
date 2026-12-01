@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, Check, Clock, Eye, EyeOff, FileText, Images, ListTree, Loader2, Pencil, Save, ScrollText, ShieldCheck, Wand2, X } from "lucide-react";
 import { Draft, Job, blogApi, jobActive, notifyDraftsChanged, slotRole, slotState } from "@/lib/blogApi";
 import { can, useIdentity } from "@/components/blog/IdentityBar";
+import { personName } from "@/lib/session";
 import { Markdown, stripTitle } from "@/components/blog/Markdown";
 import { useReadiness } from "@/components/blog/ReadinessBanner";
 import { ConfirmDialog, ErrorBox, Notice, Pill, Skeleton, StatusBadge, Tabs, btnGhost, btnPrimary, btnSecondary, btnSm, useElapsed, fmtElapsed } from "@/components/blog/ui";
@@ -194,7 +195,7 @@ export default function WritingStudioPage() {
           <div className="mx-auto max-w-[720px]" aria-busy={regenBusy}>
             {regenBusy && <RewritingBanner />}
             {jobActive(job) && jobImageSteps.length > 0 && !preview && <ImageProgress steps={jobImageSteps} onCancel={() => { if (job) void blogApi.cancelJob(job.id).then(setJob).catch(() => {}); }} cancelling={!!job?.cancel_requested} />}
-            {!open && <Notice tone={draft.status === "APPROVED" ? "ok" : "warn"} className="mb-6">This draft is <strong className="font-medium">{draft.status.toLowerCase()}</strong>{draft.reviewer_id ? ` by ${draft.reviewer_id}` : ""}{draft.review_comment ? `: “${draft.review_comment}”` : ""}. It has <strong className="font-medium">not</strong> been published anywhere; this system never publishes.</Notice>}
+            {!open && <Notice tone={draft.status === "APPROVED" ? "ok" : "warn"} className="mb-6">This draft is <strong className="font-medium">{draft.status.toLowerCase()}</strong>{draft.reviewer_id ? ` by ${personName(draft.reviewer_id)}` : ""}{draft.review_comment ? `: “${draft.review_comment}”` : ""}. It has <strong className="font-medium">not</strong> been published anywhere; this system never publishes.</Notice>}
             {old && (
               <div className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-subtle px-3 py-2 text-xs text-ink-2">
                 <span className="inline-flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" />Viewing earlier version {viewing! + 1} (read-only), replaced when “{old.feedback.slice(0, 60)}{old.feedback.length > 60 ? "…" : ""}” was applied.</span>
@@ -216,7 +217,7 @@ export default function WritingStudioPage() {
                 <span className="inline-flex items-center gap-1"><FileText className="h-3.5 w-3.5" />{(editing ? wordCount(body) : words).toLocaleString()} words</span>
                 <span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5" />{readingMinutes(editing ? wordCount(body) : words)} min read</span>
                 <span>For {draft.audience}</span>
-                <span>Requested by {draft.created_by} · {new Date(draft.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</span>
+                <span>Requested by {personName(draft.created_by)} · {new Date(draft.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</span>
                 <Pill tone="accent">Constitution v{draft.constitution_version}</Pill>
               </div>
 

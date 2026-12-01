@@ -7,6 +7,7 @@ import { BookOpen, Bot, Brain, LayoutGrid, MessageSquareText, PanelLeftClose, Pa
 import { FEEDBACK_ENABLED, useFeedback } from "@/components/shell/Feedback";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { DraftSummary, blogApi } from "@/lib/blogApi";
+import { accessLabel } from "@/lib/session";
 import { relativeTime } from "@/lib/draftMeta";
 import { useIdentity } from "@/components/blog/IdentityBar";
 import { STATUS_META, Tip } from "@/components/blog/ui";
@@ -41,7 +42,7 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onClose }: { collapse
   const openFeedback = useFeedback();
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
   const slim = collapsed && !mobileOpen;
-  const role = process.env.NEXT_PUBLIC_AUTH_MODE === "session" ? (identity.roles.includes("admin") ? "Workspace owner" : "Guest collaborator") : (identity.roles.includes("content_reviewer") && identity.roles.includes("content_editor") ? "Editor · Reviewer" : identity.roles.includes("content_reviewer") ? "Reviewer" : identity.roles.includes("content_editor") ? "Editor" : "No role");
+  const role = process.env.NEXT_PUBLIC_AUTH_MODE === "session" ? (account ? accessLabel(account) : "") : (identity.roles.includes("content_reviewer") && identity.roles.includes("content_editor") ? "Editor · Reviewer" : identity.roles.includes("content_reviewer") ? "Reviewer" : identity.roles.includes("content_editor") ? "Editor" : "No role");
 
   return (
     <>

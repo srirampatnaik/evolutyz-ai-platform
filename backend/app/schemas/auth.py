@@ -46,6 +46,7 @@ class MeResponse(BaseModel):
     csrf_token: str
     early_access: bool
     evaluation_only: bool
+    visitor: bool = False                # anonymous public-demo visitor
 
 
 class RedeemRequest(BaseModel):

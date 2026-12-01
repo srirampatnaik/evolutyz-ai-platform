@@ -5,6 +5,7 @@ import Link from "next/link";
 import { FilePlus2, FileText, Search } from "lucide-react";
 import { Draft, DraftStatus, DraftSummary, blogApi } from "@/lib/blogApi";
 import { useIdentity } from "@/components/blog/IdentityBar";
+import { personName } from "@/lib/session";
 import { EmptyState, ErrorBox, Skeleton, StatusBadge, btnPrimary, btnSecondary, input } from "@/components/blog/ui";
 import { excerptOf, heroIndex, loadDetail, loadThumb, readingMinutes, relativeTime, wordCount } from "@/lib/draftMeta";
 import { cn } from "@/lib/utils";
@@ -111,9 +112,9 @@ function DraftCard({ d }: { d: DraftSummary }) {
           : <div className="mt-2 space-y-1.5"><Skeleton className="h-3 w-full" /><Skeleton className="h-3 w-5/6" /></div>}
         <div className="mt-auto pt-4 text-xs text-ink-3">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <span>{relativeTime(d.created_at)}</span>{detail && <><span aria-hidden>·</span><span>{readingMinutes(words)} min read</span></>}<span aria-hidden>·</span><span>{d.created_by}</span>
+            <span>{relativeTime(d.created_at)}</span>{detail && <><span aria-hidden>·</span><span>{readingMinutes(words)} min read</span></>}<span aria-hidden>·</span><span>{personName(d.created_by)}</span>
           </div>
-          {detail && detail.status !== "DRAFT" && detail.reviewer_id && <p className="mt-1">{detail.status === "APPROVED" ? "Approved" : "Rejected"} by {detail.reviewer_id}</p>}
+          {detail && detail.status !== "DRAFT" && detail.reviewer_id && <p className="mt-1">{detail.status === "APPROVED" ? "Approved" : "Rejected"} by {personName(detail.reviewer_id)}</p>}
         </div>
       </div>
     </Link>

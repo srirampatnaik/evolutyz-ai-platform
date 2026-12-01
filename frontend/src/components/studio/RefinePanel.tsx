@@ -5,6 +5,7 @@ import { History, RefreshCw, Wand2 } from "lucide-react";
 import { Draft, blogApi } from "@/lib/blogApi";
 import { Elapsed, ErrorBox, Notice, btnPrimary, eyebrow, input } from "@/components/blog/ui";
 import { REFINEMENTS } from "@/components/studio/labels";
+import { personName } from "@/lib/session";
 
 interface Props { draft: Draft; canUse: boolean; blockedReason: string | null; onChange: (d: Draft) => void; onBusy: (b: boolean) => void; onViewVersion: (i: number | null) => void; viewing: number | null }
 
@@ -20,9 +21,9 @@ export function RefinePanel({ draft, canUse, blockedReason, onChange, onBusy, on
   const disabled = !canUse || !open || busy || !!blockedReason || feedback.trim().length < 5;
   const meta = draft.generation_meta as { history?: { at: string; by: string; feedback: string; previous_title?: string }[]; edits?: { at: string; by: string }[]; model?: string; provider?: string; usage?: { calls: number; input_tokens: number; output_tokens: number } };
   const activity = [
-    { at: draft.created_at, text: `Generated for ${draft.created_by}` },
-    ...(meta.history || []).map((h) => ({ at: h.at, text: `Rewritten by ${h.by}: “${h.feedback}”` })),
-    ...(meta.edits || []).map((e) => ({ at: e.at, text: `Edited by ${e.by}` })),
+    { at: draft.created_at, text: `Generated for ${personName(draft.created_by)}` },
+    ...(meta.history || []).map((h) => ({ at: h.at, text: `Rewritten by ${personName(h.by)}: “${h.feedback}”` })),
+    ...(meta.edits || []).map((e) => ({ at: e.at, text: `Edited by ${personName(e.by)}` })),
   ].sort((a, b) => a.at.localeCompare(b.at));
 
   return (

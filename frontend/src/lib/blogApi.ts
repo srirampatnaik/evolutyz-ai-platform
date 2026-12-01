@@ -17,7 +17,7 @@ const DEFAULT_IDENTITY: Identity = { userId: "wanda", roles: ["content_editor"],
 export function getIdentity(): Identity {
   if (process.env.NEXT_PUBLIC_AUTH_MODE === "session") {              // hosted build: the identity is the signed-in user; nothing is read from local storage
     const u = getSessionUser();
-    return u ? { userId: u.email, roles: u.roles as Role[], brainRead: false } : { userId: "", roles: [] };
+    return u ? { userId: u.user_id, roles: u.roles as Role[], brainRead: false } : { userId: "", roles: [] };
   }
   try {
     const raw = window.localStorage.getItem(IDENTITY_KEY);

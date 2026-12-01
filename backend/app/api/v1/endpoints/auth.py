@@ -1,14 +1,17 @@
 """Sign-in, invitation acceptance, password reset and session endpoints (cookie sessions, invite-only)."""
+from datetime import timedelta
+
 from fastapi import APIRouter, Depends, Request, Response, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import service
+from app.auth import demo, ratelimit, service
 from app.auth.web import client_ip, clear_session_cookie, cookie_name, enforce_origin, set_session_cookie
 from app.core.auth import Principal, current_session, get_current_principal
 from app.core.config import settings
 from app.core.exceptions import AuthenticationError, NotFoundError
 from app.database.session import get_async_db
-from app.models.auth import TokenPurpose
+from app.models.auth import TokenPurpose, User
 from app.schemas.auth import (AcceptInviteRequest, FeedbackCreate, ChangePasswordRequest, LinkPreview, LoginRequest, MeResponse,
                               RedeemRequest, ResetPasswordRequest, TokenRequest)
 
@@ -31,15 +34,24 @@ async def login(body: LoginRequest, request: Request, response: Response, db: As
 
 
 @router.get("/me", response_model=MeResponse)
-async def me(request: Request, response: Response, db: AsyncSession = Depends(get_async_db),
-             principal: Principal = Depends(get_current_principal)):
-    from sqlalchemy import select
-    from app.models.auth import User
+async def me(request: Request, response: Response, db: AsyncSession = Depends(get_async_db)):
+    """Who am I? In the public demo this is also where an anonymous visitor's browser session starts."""
+    try:
+        principal = await get_current_principal(request)
+    except AuthenticationError:
+        if not demo.active():
+            raise
+        principal = None
+    response.headers["Cache-Control"] = "no-store"
+    if principal is None or principal.visitor:
+        principal = await demo.enter(db, request, response, principal)
+        return MeResponse(user_id=principal.user_id, email="", display_name="Visitor", roles=sorted(r.value for r in principal.roles),
+                          csrf_token=demo.csrf_token(principal.user_id), early_access=settings.EARLY_ACCESS_MODE,
+                          evaluation_only=settings.EVALUATION_ONLY, visitor=True)
     sess = current_session(request)
     if sess is None:
         raise AuthenticationError("Authentication required.")
     user = (await db.execute(select(User).where(User.email == principal.user_id))).scalar_one()
-    response.headers["Cache-Control"] = "no-store"
     return _me(user, sess)
 
 
@@ -78,6 +90,8 @@ async def redeem_access(body: RedeemRequest, request: Request, response: Respons
 @router.post("/feedback", status_code=status.HTTP_201_CREATED)
 async def feedback(body: FeedbackCreate, db: AsyncSession = Depends(get_async_db), principal: Principal = Depends(get_current_principal)):
     """A short note from a reviewer ("this is not correct", "this is missing"). Stored for the administrators; nothing else happens."""
+    if principal.visitor and principal.ip is not None:       # a visitor can discard the cookie, so also bound notes per address
+        await ratelimit.hit(db, "demo_fb_ip", principal.ip, settings.DEMO_IP_FEEDBACK_PER_DAY, timedelta(days=1))
     note = await service.add_feedback(db, principal, body.message, body.context, body.page)
     return {"id": str(note.id)}
 
@@ -105,8 +119,6 @@ async def reset_password(body: ResetPasswordRequest, request: Request, db: Async
 @router.post("/password/change", status_code=status.HTTP_204_NO_CONTENT)
 async def change_password(body: ChangePasswordRequest, request: Request, db: AsyncSession = Depends(get_async_db),
                           principal: Principal = Depends(get_current_principal)):
-    from sqlalchemy import select
-    from app.models.auth import User
     sess = current_session(request)
     if sess is None:
         raise AuthenticationError("Authentication required.")

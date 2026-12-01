@@ -61,6 +61,21 @@ class Settings(BaseSettings):
     EVALUATION_ONLY: bool = False                   # only evaluation scopes (product:eval-*) may be used to generate
     EVALUATION_SCOPE: str = "product:eval-early-access"
 
+    # Temporary public demo (app/auth/demo.py): visitors use the workspace without signing in. Owner and administration stay
+    # protected by account sign-in. The limits below apply to anonymous visitors only, ON TOP of the quotas further down.
+    PUBLIC_DEMO_MODE: bool = False
+    DEMO_VISITOR_TTL_DAYS: int = 30
+    DEMO_NEW_VISITORS_PER_IP_PER_HOUR: int = 60
+    DEMO_WRITES_PER_IP_PER_MINUTE: int = 60
+    DEMO_MAX_CONCURRENT_CALLS: int = 2              # simultaneous visitor rewrites / image calls (jobs have their own limits)
+    DEMO_IP_JOBS_PER_DAY: int = 10                  # per network address, rolling 24 hours
+    DEMO_IP_REWRITES_PER_DAY: int = 20
+    DEMO_IP_IMAGE_RETRIES_PER_DAY: int = 20
+    DEMO_IP_FEEDBACK_PER_DAY: int = 30
+    DEMO_GLOBAL_JOBS_PER_DAY: int = 20              # all visitors together, per UTC day
+    DEMO_GLOBAL_REWRITES_PER_DAY: int = 40
+    DEMO_GLOBAL_IMAGE_CALLS_PER_DAY: int = 75
+
     # Usage protection (app/quota). Counts of operations, never dollars. -1 = unlimited, 0 = none.
     # Off by default for local development; ALWAYS on (cannot be disabled) in hosted mode.
     QUOTAS_ENABLED: bool = False
@@ -274,6 +289,11 @@ class Settings(BaseSettings):
         if not hosted and (self.PUBLIC_BASE_URL or "").startswith("https://"):
             problems.append("PUBLIC_BASE_URL is an https address (a public deployment) but DEPLOYMENT_MODE is not 'hosted': refusing to start "
                             "without the hosted safeguards (quotas, evaluation-only, no API docs, verified database TLS)")
+        if self.PUBLIC_DEMO_MODE:
+            if not self.QUOTAS_ENABLED or not self.EVALUATION_ONLY:
+                problems.append("PUBLIC_DEMO_MODE requires QUOTAS_ENABLED=true and EVALUATION_ONLY=true")
+            if len(self.SESSION_SECRET or "") < 32:
+                problems.append("PUBLIC_DEMO_MODE requires SESSION_SECRET with at least 32 characters")
         if hosted:
             if self.DEV_AUTH_ENABLED:
                 problems.append("DEV_AUTH_ENABLED=true is never allowed in hosted mode")

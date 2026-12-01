@@ -25,6 +25,12 @@ services:
       - {key: QUOTA_GLOBAL_JOBS_PER_MONTH, value: "150"}
       - {key: QUOTA_GLOBAL_REWRITES_PER_MONTH, value: "300"}
       - {key: QUOTA_GLOBAL_IMAGE_CALLS_PER_MONTH, value: "500"}
+      # TEMPORARY public demo: anyone with the URL uses the workspace without signing in. Set to "false" to require sign-in again.
+      - {key: PUBLIC_DEMO_MODE, value: "true"}
+      - {key: DEMO_IP_JOBS_PER_DAY, value: "10"}            # per network address, rolling 24 hours
+      - {key: DEMO_GLOBAL_JOBS_PER_DAY, value: "20"}        # all anonymous visitors together, per UTC day
+      - {key: DEMO_GLOBAL_REWRITES_PER_DAY, value: "40"}
+      - {key: DEMO_GLOBAL_IMAGE_CALLS_PER_DAY, value: "75"}
       - {key: KNOWLEDGE_STORAGE_BACKEND, value: s3}
       - {key: LLM_PROVIDER, value: anthropic}
       - {key: IMAGE_PROVIDER, value: openai}

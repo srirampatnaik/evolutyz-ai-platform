@@ -10,6 +10,7 @@ from sqlalchemy import distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.blog_writer import BlogWriterAgent
+from app.auth import demo
 from app.core.auth import Principal, Role, require_roles
 from app.core.config import settings
 from app.blog import image_slots
@@ -22,6 +23,7 @@ from app.brain.ingestion.storage import StorageError, get_storage
 from app.models.usage import UsageKind
 from app.quota import service as quota
 from app.core.exceptions import (
+    AuthorizationError,
     ConflictError, DuplicateGenerationError, GenerationInProgressError, NoApprovedConstitutionError, NotFoundError,
     SeparationOfDutiesError,
 )
@@ -43,10 +45,10 @@ Reviewer = Depends(require_roles(Role.CONTENT_REVIEWER))
 AnyContentUser = Depends(require_roles(Role.CONTENT_EDITOR, Role.CONTENT_REVIEWER))
 
 
-async def _get(db: AsyncSession, draft_id: uuid.UUID, lock: bool = False) -> BlogDraft:
+async def _get(db: AsyncSession, draft_id: uuid.UUID, user: Principal, lock: bool = False) -> BlogDraft:
     stmt = select(BlogDraft).where(BlogDraft.id == draft_id)
     draft = (await db.execute(stmt.with_for_update() if lock else stmt)).scalar_one_or_none()
-    if draft is None:
+    if draft is None or (user.visitor and draft.created_by != user.user_id):    # a demo visitor sees only their OWN drafts
         raise NotFoundError("Blog draft not found.", {"id": str(draft_id)})
     return draft
 
@@ -66,6 +68,8 @@ async def create_draft(body: BlogDraftCreate, user: Principal = Editor,   # auth
     """Generate a draft from approved, externally usable company evidence. Saved as DRAFT; never published.
 
     Accidental duplicates (double click, reload, retry) are refused with 409 instead of paying for a second generation."""
+    if user.visitor:                           # visitors use generation jobs (bounded queue); this direct route is not for them
+        raise AuthorizationError("Create articles with the Blog Writer.")
     evaluation_policy.enforce_scope_policy(body.scope)
     fp = _fingerprint(user.user_id, body)
     if fp in _IN_FLIGHT:                       # check-and-mark with no await in between, so two requests cannot both pass
@@ -147,16 +151,18 @@ def _visual_info(images_ready: bool) -> dict:
 
 @router.get("/drafts", response_model=List[BlogDraftSummary])
 async def list_drafts(status_: Optional[DraftStatus] = Query(None, alias="status"), limit: int = Query(50, ge=1, le=200),
-                      offset: int = Query(0, ge=0), db: AsyncSession = Depends(get_async_db), _: Principal = AnyContentUser):
+                      offset: int = Query(0, ge=0), db: AsyncSession = Depends(get_async_db), user: Principal = AnyContentUser):
     stmt = select(BlogDraft).order_by(BlogDraft.created_at.desc()).limit(limit).offset(offset)
+    if user.visitor:
+        stmt = stmt.where(BlogDraft.created_by == user.user_id)
     if status_:
         stmt = stmt.where(BlogDraft.status == status_.value)
     return list((await db.execute(stmt)).scalars().all())
 
 
 @router.get("/drafts/{draft_id}", response_model=BlogDraftRead)
-async def get_draft(draft_id: uuid.UUID, db: AsyncSession = Depends(get_async_db), _: Principal = AnyContentUser):
-    draft = await _get(db, draft_id)
+async def get_draft(draft_id: uuid.UUID, db: AsyncSession = Depends(get_async_db), user: Principal = AnyContentUser):
+    draft = await _get(db, draft_id, user)
     if any(x.get("state") == "generating" for x in (draft.image_suggestions or [])):
         get_job_runner().ensure_sweeper()                       # an interrupted image call is noticed even if the process restarted
     return draft
@@ -166,7 +172,7 @@ async def get_draft(draft_id: uuid.UUID, db: AsyncSession = Depends(get_async_db
 async def review_draft(draft_id: uuid.UUID, body: BlogDraftReview, db: AsyncSession = Depends(get_async_db),
                        user: Principal = Reviewer):
     """A human decision on the text. APPROVED still does not publish anything."""
-    draft = await _get(db, draft_id, lock=True)
+    draft = await _get(db, draft_id, user, lock=True)
     if draft.status != DraftStatus.DRAFT.value:
         raise ConflictError("Only drafts awaiting review can be reviewed.", {"status": draft.status})
     if body.decision == "APPROVE" and evaluation_policy.is_evaluation_scope(draft.scope_key):
@@ -191,7 +197,7 @@ def _require_open(draft: BlogDraft, action: str) -> None:
 async def edit_draft(draft_id: uuid.UUID, body: BlogDraftEdit, db: AsyncSession = Depends(get_async_db),
                      user: Principal = Editor):
     """Edit the title/text of a DRAFT. Brand rules are re-checked; the change is recorded as a warning for the reviewer."""
-    draft = await _get(db, draft_id, lock=True)
+    draft = await _get(db, draft_id, user, lock=True)
     _require_open(draft, "edited")
     return await BlogWriterAgent(db, None).apply_edit(draft, body.title, body.body_markdown, user)  # type: ignore[arg-type]
 
@@ -200,22 +206,24 @@ async def edit_draft(draft_id: uuid.UUID, body: BlogDraftEdit, db: AsyncSession 
 async def regenerate_draft(draft_id: uuid.UUID, body: BlogDraftRegenerate, user: Principal = AnyContentUser,
                            db: AsyncSession = Depends(get_async_db), llm: LLMClient = Depends(get_llm_client)):
     """Rewrite a DRAFT using editor/reviewer feedback. Evidence is re-retrieved under the same governance rules."""
-    draft = await _get(db, draft_id, lock=True)
+    draft = await _get(db, draft_id, user, lock=True)
     _require_open(draft, "regenerated")
     if any(x.get("state") == "generating" for x in (draft.image_suggestions or [])):
         e = ConflictError("An image is still being generated for this draft. Wait for it to finish before rewriting.")
         e.code = "IMAGE_ALREADY_GENERATING"
         raise e
-    await quota.reserve_committed(AsyncSessionLocal, user.user_id, UsageKind.REWRITE, ref=str(draft_id), exempt=Role.ADMIN in user.roles)
-    return await BlogWriterAgent(db, llm).regenerate(draft, body.feedback, user)
+    with demo.call_slot(user):
+        await quota.reserve_committed(AsyncSessionLocal, user.user_id, UsageKind.REWRITE, ref=str(draft_id), exempt=Role.ADMIN in user.roles,
+                                      ip=user.ip)
+        return await BlogWriterAgent(db, llm).regenerate(draft, body.feedback, user)
 
 
 @router.get("/drafts/{draft_id}/export")
 async def export_draft(draft_id: uuid.UUID, format: Literal["markdown", "html", "zip"] = "markdown",
-                       db: AsyncSession = Depends(get_async_db), _: Principal = AnyContentUser):
+                       db: AsyncSession = Depends(get_async_db), user: Principal = AnyContentUser):
     """Download the draft WITH its generated images (HTML: embedded; Markdown: images/ references; ZIP: everything).
     Export never publishes anything; non-approved drafts carry a visible 'not approved' marker."""
-    draft = await _get(db, draft_id)
+    draft = await _get(db, draft_id, user)
     name = f"blog-draft-{str(draft.id)[:8]}"
     if format == "zip":
         data, warnings = await asyncio.to_thread(to_zip, draft)
@@ -239,24 +247,26 @@ async def generate_image(draft_id: uuid.UUID, index: int, body: ImageGenerateReq
                          images: ImageClient = Depends(get_image_client)):
     """Generate (or regenerate / retry) the image of one slot. Explicit user action; the slot state is persisted before the paid
     call, the call is shielded from client disconnects, and a timeout is recorded as UNCERTAIN (possibly billed)."""
-    draft = await _get(db, draft_id)
+    draft = await _get(db, draft_id, user)
     _require_open(draft, "given images")
     await db.rollback()                                        # release the read transaction: the paid call must not sit inside it
     exempt = Role.ADMIN in user.roles
 
     async def reserve(session):                                # runs inside phase A: committed together with the 'generating' slot
-        await quota.reserve(session, user.user_id, UsageKind.IMAGE_RETRY, ref=f"{draft_id}:{index}", exempt=exempt)
+        await quota.reserve(session, user.user_id, UsageKind.IMAGE_RETRY, ref=f"{draft_id}:{index}", exempt=exempt, ip=user.ip)
 
+    slot_taken = demo.acquire_call_slot(user)
     task = asyncio.ensure_future(generate_slot(draft_id, index, user.user_id, body.prompt, images, AsyncSessionLocal, reserve=reserve))
+    task.add_done_callback(lambda _: demo.release_call_slot(slot_taken))       # held while the paid call runs, even if the client leaves
     get_job_runner().track(task)                               # SIGTERM cancels it cleanly (slot recorded as uncertain)
     get_job_runner().ensure_sweeper()
     await asyncio.shield(task)
     db.expire_all()
-    return await _get(db, draft_id)
+    return await _get(db, draft_id, user)
 
 
-async def _slot_edit(db: AsyncSession, draft_id: uuid.UUID, index: int):
-    draft = await _get(db, draft_id, lock=True)
+async def _slot_edit(db: AsyncSession, draft_id: uuid.UUID, index: int, user: Principal):
+    draft = await _get(db, draft_id, user, lock=True)
     _require_open(draft, "changed")
     slots = image_slots.upgrade_all(list(draft.image_suggestions or []))
     if not 0 <= index < len(slots):
@@ -271,7 +281,7 @@ async def _slot_edit(db: AsyncSession, draft_id: uuid.UUID, index: int):
 @router.patch("/drafts/{draft_id}/images/{index}", response_model=BlogDraftRead)
 async def update_image_slot(draft_id: uuid.UUID, index: int, body: ImageSlotPatch, db: AsyncSession = Depends(get_async_db), user: Principal = Editor):
     """Reassign an image to another section / make it the hero, or edit its prompt, alt text and caption. Never calls a provider."""
-    draft, slots = await _slot_edit(db, draft_id, index)
+    draft, slots = await _slot_edit(db, draft_id, index, user)
     headings = image_slots.article_headings(draft.body_markdown)
     s = slots[index]
     patch = body.model_dump(exclude_unset=True)
@@ -302,7 +312,7 @@ async def remove_image(draft_id: uuid.UUID, index: int, mode: Literal["asset", "
                        user: Principal = Editor):
     """mode=asset removes only the picture (the concept stays and can be generated again); mode=slot removes the concept too.
     The stored file is kept for audit; only the reference is removed."""
-    draft, slots = await _slot_edit(db, draft_id, index)
+    draft, slots = await _slot_edit(db, draft_id, index, user)
     if mode == "slot":
         del slots[index]
     else:
@@ -317,7 +327,7 @@ async def remove_image(draft_id: uuid.UUID, index: int, mode: Literal["asset", "
 @router.post("/drafts/{draft_id}/images", response_model=BlogDraftRead, status_code=status.HTTP_201_CREATED)
 async def add_image_slot(draft_id: uuid.UUID, body: ImageSlotCreate, db: AsyncSession = Depends(get_async_db), user: Principal = Editor):
     """Add an image concept (no generation). The cap of generated images is enforced when it is generated."""
-    draft = await _get(db, draft_id, lock=True)
+    draft = await _get(db, draft_id, user, lock=True)
     _require_open(draft, "changed")
     slots = image_slots.upgrade_all(list(draft.image_suggestions or []))
     if len(slots) >= image_slots.MAX_SLOTS:
@@ -340,8 +350,8 @@ async def add_image_slot(draft_id: uuid.UUID, body: ImageSlotCreate, db: AsyncSe
 
 
 @router.get("/drafts/{draft_id}/images/{index}")
-async def get_image(draft_id: uuid.UUID, index: int, db: AsyncSession = Depends(get_async_db), _: Principal = AnyContentUser):
-    draft = await _get(db, draft_id)
+async def get_image(draft_id: uuid.UUID, index: int, db: AsyncSession = Depends(get_async_db), user: Principal = AnyContentUser):
+    draft = await _get(db, draft_id, user)
     suggestions = draft.image_suggestions or []
     asset = suggestions[index].get("asset") if 0 <= index < len(suggestions) else None
     if not asset:

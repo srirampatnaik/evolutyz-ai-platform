@@ -36,10 +36,22 @@ check("health reveals no database details", "database" not in r.text and "redis"
 
 for path in ("/api/v1/docs", "/api/v1/redoc", "/api/v1/openapi.json"):
     check(f"API documentation is not public ({path})", c.get(f"{BASE}{path}").status_code == 404)
-for path in ("/api/v1/blog/drafts", "/api/v1/blog/readiness", "/api/v1/blog/usage", "/api/v1/auth/me", "/api/v1/admin/users", "/api/v1/admin/feedback",
+for path in ("/api/v1/blog/drafts", "/api/v1/blog/readiness", "/api/v1/blog/usage", "/api/v1/admin/users", "/api/v1/admin/feedback",
              "/api/v1/evaluation/overview", "/api/v1/health"):
     r = c.get(f"{BASE}{path}")
     check(f"anonymous request refused ({path})", r.status_code == 401, f"HTTP {r.status_code}")
+# /auth/me: 401 normally; in the temporary public demo it starts an anonymous visitor (use a separate client so its cookie is not reused)
+with httpx.Client(timeout=c.timeout) as anon:
+    r = anon.get(f"{BASE}/api/v1/auth/me")
+    demo = r.status_code == 200 and r.json().get("visitor") is True
+    print(f"      public demo mode is {'ON' if demo else 'off'}")
+    check("anonymous identity is refused, or is a demo visitor without owner rights",
+          r.status_code == 401 or (demo and r.json()["roles"] == ["content_editor"]), f"HTTP {r.status_code}")
+    if demo:
+        check("a demo visitor sees no existing articles", anon.get(f"{BASE}/api/v1/blog/drafts").json() == [])
+        for path in ("/api/v1/admin/users", "/api/v1/admin/feedback", "/api/v1/evaluation/candidates", "/api/v1/health"):
+            r = anon.get(f"{BASE}{path}")
+            check(f"demo visitor refused ({path})", r.status_code == 403, f"HTTP {r.status_code}")
 for path in ("/api/v1/brand/constitutions", "/api/v1/knowledge/sources"):
     check(f"management API not mounted ({path})", c.get(f"{BASE}{path}").status_code in (401, 404))
 r = c.post(f"{BASE}/api/v1/blog/jobs", json={"topic": "x", "audience": "y", "brief": "z" * 12})

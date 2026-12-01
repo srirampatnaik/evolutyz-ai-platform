@@ -22,6 +22,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth import demo, ratelimit
 from app.core.config import settings
 from app.core.exceptions import QuotaExceededError
 from app.models.blog_job import ACTIVE_STATUSES, BlogGenerationJob
@@ -92,7 +93,7 @@ def _over(limit: int, used: int, add: int) -> bool:
 
 
 async def reserve(db: AsyncSession, user_id: str, kind: UsageKind, *, units: int = 1, image_units: int = 0, ref: Optional[str] = None,
-                  exempt: bool = False) -> List[UsageEvent]:
+                  exempt: bool = False, ip: Optional[str] = None) -> List[UsageEvent]:
     """Check every applicable limit and ADD the reservation rows to ``db`` (the caller commits). Raises QuotaExceededError.
 
     ``image_units`` (JOB / DRAFT_DIRECT only) is the number of image calls the job may make."""
@@ -151,17 +152,51 @@ async def reserve(db: AsyncSession, user_id: str, kind: UsageKind, *, units: int
         events.append(UsageEvent(id=uuid.uuid4(), user_id=user_id, kind=kind.value, units=1, ref=ref))
     else:                                                        # pragma: no cover - exhaustive above
         raise ValueError(f"unknown usage kind {kind}")
+    if demo.is_visitor_id(user_id):                              # public demo: extra limits, still under the global lock
+        await _reserve_visitor(db, kind, image_units, ip)
     db.add_all(events)
     await db.flush()
     return events
 
 
+async def _reserve_visitor(db: AsyncSession, kind: UsageKind, image_units: int, ip: Optional[str]) -> None:
+    """Limits a visitor cannot reset by clearing cookies: a daily budget shared by ALL visitors, and one per network address."""
+    s = settings
+    d0, d1 = day_window()
+
+    async def shared_today(kinds: Iterable[str]) -> int:
+        return int((await db.execute(select(func.coalesce(func.sum(UsageEvent.units), 0)).where(
+            UsageEvent.kind.in_(list(kinds)), UsageEvent.released_at.is_(None), UsageEvent.created_at >= d0,
+            UsageEvent.user_id.startswith(demo.PREFIX)))).scalar_one())
+
+    if kind in (UsageKind.JOB, UsageKind.DRAFT_DIRECT):
+        kinds, limit, bucket, per_ip = (UsageKind.JOB.value, UsageKind.DRAFT_DIRECT.value), s.DEMO_GLOBAL_JOBS_PER_DAY, "demo_job_ip", s.DEMO_IP_JOBS_PER_DAY
+    elif kind == UsageKind.REWRITE:
+        kinds, limit, bucket, per_ip = (kind.value,), s.DEMO_GLOBAL_REWRITES_PER_DAY, "demo_rewrite_ip", s.DEMO_IP_REWRITES_PER_DAY
+    else:
+        kinds, limit, bucket, per_ip = _IMAGE_KINDS, s.DEMO_GLOBAL_IMAGE_CALLS_PER_DAY, "demo_image_ip", s.DEMO_IP_IMAGE_RETRIES_PER_DAY
+    used = await shared_today(kinds)
+    if _over(limit, used, 1):
+        raise _exceeded("demo", kind.value, limit, used, d1, "The public demo has reached its limit for today. It resets at midnight UTC.")
+    if image_units > 0:
+        images = await shared_today(_IMAGE_KINDS)
+        if _over(s.DEMO_GLOBAL_IMAGE_CALLS_PER_DAY, images, image_units):
+            raise _exceeded("demo", "IMAGE", s.DEMO_GLOBAL_IMAGE_CALLS_PER_DAY, images, d1,
+                            "The public demo has reached its image limit for today. Articles can still be written without images.")
+    if ip is not None and per_ip >= 0:
+        seen = await ratelimit.count(db, bucket, ip, timedelta(days=1))
+        if seen >= per_ip:
+            raise _exceeded("network", kind.value, per_ip, seen, None,
+                            "The demo limit for your network has been reached. Please try again tomorrow.")
+        await ratelimit.record(db, bucket, ip)               # committed (or rolled back) together with the reservation
+
+
 async def reserve_committed(session_factory: SessionFactory, user_id: str, kind: UsageKind, *, units: int = 1, ref: Optional[str] = None,
-                            exempt: bool = False) -> List[uuid.UUID]:
+                            exempt: bool = False, ip: Optional[str] = None) -> List[uuid.UUID]:
     """Reserve in its OWN transaction and commit immediately: the reservation survives even if the paid call later fails."""
     async with session_factory() as s:
         try:
-            events = await reserve(s, user_id, kind, units=units, ref=ref, exempt=exempt)
+            events = await reserve(s, user_id, kind, units=units, ref=ref, exempt=exempt, ip=ip)
             ids = [e.id for e in events]
             await s.commit()
             return ids

@@ -8,6 +8,7 @@ import { ApiError, DraftSummary, VisualMode, blogApi, notifyDraftsChanged } from
 import { can, useIdentity } from "@/components/blog/IdentityBar";
 import { BrainStatus, useReadiness } from "@/components/blog/ReadinessBanner";
 import { UsageNote } from "@/components/blog/UsageNote";
+import { personName } from "@/lib/session";
 import { ErrorBox, Notice, Skeleton, StatusBadge, input } from "@/components/blog/ui";
 import { relativeTime } from "@/lib/draftMeta";
 import { STARTERS, Starter } from "@/lib/starters";
@@ -181,7 +182,7 @@ export default function BlogWriterPage() {
             : recent.length === 0 ? <p className="rounded-xl border border-dashed border-line-strong px-4 py-6 text-center text-sm text-ink-3">Your drafts will appear here after your first article.</p>
             : <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">{recent.map((d) => (
                 <li key={d.id}><Link href={`/blog/${d.id}`} className="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-subtle">
-                  <span className="min-w-0"><span className="block truncate text-sm font-medium text-ink">{d.title}</span><span className="text-xs text-ink-3">{relativeTime(d.created_at)} · {d.created_by}</span></span>
+                  <span className="min-w-0"><span className="block truncate text-sm font-medium text-ink">{d.title}</span><span className="text-xs text-ink-3">{relativeTime(d.created_at)} · {personName(d.created_by)}</span></span>
                   <StatusBadge status={d.status} />
                 </Link></li>))}</ul>}
         </section>

@@ -31,6 +31,8 @@ class Principal:
     roles: FrozenSet[Role]
     display_name: Optional[str] = None
     session_id: Optional[str] = None
+    visitor: bool = False                      # anonymous public-demo visitor (app/auth/demo.py): own drafts only
+    ip: Optional[str] = None                   # visitors only: the network address their usage limits are counted against
 
     def has_role(self, role: Role) -> bool:
         return role in self.roles
@@ -56,19 +58,23 @@ async def get_current_principal(request: Request) -> Principal:
 
 
 async def _session_principal(request: Request) -> Principal:
-    from app.auth import service
+    from app.auth import demo, service
     from app.auth.web import SAFE_METHODS, CSRF_HEADER, cookie_name, enforce_origin
     from app.database.session import AsyncSessionLocal
 
     if not settings.SESSION_SECRET or len(settings.SESSION_SECRET) < 32:
         raise AuthenticationError("Sign-in is not configured on this server (SESSION_SECRET).")      # fail closed, never an empty HMAC key
     raw = request.cookies.get(cookie_name())
-    if not raw:
-        raise AuthenticationError("Authentication required.")
-    async with AsyncSessionLocal() as db:                       # own short session: never shared with the request's work
-        found = await service.resolve_session(db, raw)
+    found = None
+    if raw:
+        async with AsyncSessionLocal() as db:                   # own short session: never shared with the request's work
+            found = await service.resolve_session(db, raw)
     if found is None:
-        raise AuthenticationError("Your session has ended. Please sign in again.")
+        if demo.active():                                       # public demo: no (valid) account session => anonymous visitor
+            visitor = demo.visitor_from(request)
+            if visitor is not None:
+                return visitor
+        raise AuthenticationError("Your session has ended. Please sign in again." if raw else "Authentication required.")
     user, sess = found
     if request.method not in SAFE_METHODS:
         enforce_origin(request)

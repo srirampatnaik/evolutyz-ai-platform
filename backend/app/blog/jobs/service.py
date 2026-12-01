@@ -60,7 +60,7 @@ async def create_job(db: AsyncSession, body: BlogJobCreate, user: Principal, ide
     job_id = uuid.uuid4()
     # Atomic usage reservation (advisory locks + count + insert) in THIS transaction: it commits with the job row or not at all.
     await quota.reserve(db, user.user_id, UsageKind.JOB, image_units=image_slots.mode_budget(body.visual_mode), ref=str(job_id),
-                        exempt=Role.ADMIN in user.roles)
+                        exempt=Role.ADMIN in user.roles, ip=user.ip)
     job = BlogGenerationJob(
         id=job_id, created_by=user.user_id, scope_key=body.scope, visual_mode=body.visual_mode,
         request={"topic": body.topic.strip(), "audience": body.audience.strip(), "brief": body.brief.strip(), "scope": body.scope,
@@ -87,7 +87,7 @@ async def create_job(db: AsyncSession, body: BlogJobCreate, user: Principal, ide
 
 async def get_job(db: AsyncSession, job_id: uuid.UUID, principal: Principal) -> BlogGenerationJob:
     job = (await db.execute(select(BlogGenerationJob).where(BlogGenerationJob.id == job_id))).scalar_one_or_none()
-    if job is None:
+    if job is None or (principal.visitor and job.created_by != principal.user_id):
         raise NotFoundError("Job not found.", {"id": str(job_id)})
     if job.created_by != principal.user_id and Role.CONTENT_REVIEWER not in principal.roles:
         raise AuthorizationError("You can only see your own generation jobs.")
@@ -96,7 +96,7 @@ async def get_job(db: AsyncSession, job_id: uuid.UUID, principal: Principal) -> 
 
 async def request_cancel(db: AsyncSession, job_id: uuid.UUID, principal: Principal) -> BlogGenerationJob:
     job = (await db.execute(select(BlogGenerationJob).where(BlogGenerationJob.id == job_id).with_for_update())).scalar_one_or_none()
-    if job is None:
+    if job is None or (principal.visitor and job.created_by != principal.user_id):
         raise NotFoundError("Job not found.", {"id": str(job_id)})
     if job.created_by != principal.user_id:
         raise AuthorizationError("Only the requester can cancel a generation job.")

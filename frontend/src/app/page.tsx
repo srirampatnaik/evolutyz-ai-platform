@@ -10,6 +10,7 @@ import { UsageNote } from "@/components/blog/UsageNote";
 import { Pill, Skeleton, StatusBadge, btnPrimary, card } from "@/components/blog/ui";
 import { FEEDBACK_ENABLED, useFeedback } from "@/components/shell/Feedback";
 import { useAuth } from "@/components/auth/AuthProvider";
+import { personName } from "@/lib/session";
 import { relativeTime } from "@/lib/draftMeta";
 import { STARTERS } from "@/lib/starters";
 
@@ -25,7 +26,7 @@ export default function HomePage() {
   const [hello, setHello] = useState("Welcome");
   useEffect(() => { setHello(greeting()); }, []);
   useEffect(() => { if (identity.userId) blogApi.list(undefined, 5).then(setRecent).catch(() => setRecent([])); }, [identity.userId, identity.roles.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
-  const first = (user?.display_name || "").split(/\s+/)[0];
+  const first = user?.visitor ? "" : (user?.display_name || "").split(/\s+/)[0];
   const canWrite = identity.roles.includes("content_editor");
   const evaluation = !!readiness?.evaluation;
   const sources = readiness?.evidence.approved_documents ?? 0;
@@ -60,7 +61,7 @@ export default function HomePage() {
           : recent.length === 0 ? <p className="rounded-xl border border-dashed border-line-strong px-4 py-8 text-center text-sm text-ink-3">Nothing here yet. <Link href="/blog" className="font-medium text-accent hover:underline">Create your first article</Link> and it will appear here.</p>
           : <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">{recent.map((d) => (
               <li key={d.id}><Link href={`/blog/${d.id}`} className="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-subtle">
-                <span className="min-w-0"><span className="block truncate text-sm font-medium text-ink">{d.title}</span><span className="text-xs text-ink-3">{relativeTime(d.created_at)}{d.created_by !== identity.userId ? ` · ${d.created_by.split("@")[0]}` : ""}</span></span>
+                <span className="min-w-0"><span className="block truncate text-sm font-medium text-ink">{d.title}</span><span className="text-xs text-ink-3">{relativeTime(d.created_at)}{d.created_by !== identity.userId ? ` · ${personName(d.created_by).split("@")[0]}` : ""}</span></span>
                 <span className="flex shrink-0 items-center gap-1.5">{d.is_evaluation && <Pill tone="neutral" className="hidden sm:inline-flex">Evaluation</Pill>}<StatusBadge status={d.status} /></span></Link></li>))}</ul>}
       </section>
 

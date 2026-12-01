@@ -11,6 +11,7 @@ export const BANNER_SHORT = "Early access";
 export type AppRole = "admin" | "content_editor" | "content_reviewer" | "knowledge_editor" | "knowledge_reviewer" | "brand_editor" | "brand_reviewer";
 export interface SessionUser {
   user_id: string; email: string; display_name: string; roles: AppRole[]; csrf_token: string; early_access: boolean; evaluation_only: boolean;
+  visitor?: boolean;   // public demo: an anonymous visitor who never signed in
 }
 
 let current: SessionUser | null = null;
@@ -97,6 +98,8 @@ export function scrubHash(): void {
 
 /** The two access concepts shown to people. Underneath, the full role system is unchanged. */
 export const isOwner = (u: { roles: string[] } | null | undefined): boolean => !!u && u.roles.includes("admin");
-export const accessLabel = (u: { roles: string[] } | null | undefined): string => (isOwner(u) ? "Workspace owner" : "Guest collaborator");
+export const accessLabel = (u: { roles: string[]; visitor?: boolean } | null | undefined): string => (isOwner(u) ? "Workspace owner" : u?.visitor ? "Public demo" : "Guest collaborator");
+/** How a draft's author is shown. Demo visitors have random internal ids that mean nothing to people. */
+export const personName = (id: string): string => (id.startsWith("anon:") ? (id === current?.user_id ? "you" : "a demo visitor") : id);
 /** What a guest gets: write, refine, review (someone else's draft) and export. They can never manage access. */
 export const GUEST_ROLES: AppRole[] = ["content_editor", "content_reviewer"];

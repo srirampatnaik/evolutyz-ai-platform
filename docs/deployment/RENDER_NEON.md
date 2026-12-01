@@ -274,6 +274,19 @@ python scripts/hosted/real_e2e_test.py --base-url https://<service>.onrender.com
 ```
 Worst case it makes 2 writing calls and 3 image calls, once, with no retries. Do this before sending the first private link to the marketing team.
 
+### 8.1 Temporary public demo (no sign-in)
+
+`PUBLIC_DEMO_MODE=true` lets **anyone who has the URL** use the workspace without an account. No migration is needed.
+
+* **A visitor can:** read the evaluation knowledge, create articles and images, edit, rewrite and export **their own** articles, send feedback.
+* **A visitor cannot:** see anyone else's articles, review or approve, or reach owner settings, users, invitations or evaluation authorizations.
+* **Identity:** a signed browser cookie (30 days). Clearing cookies or switching browser or device loses access to that visitor's articles; you
+  still see them in your library.
+* **Owner:** open `/login` directly (visitors are shown no sign-in link) and sign in as before. Accounts and private links keep working.
+* **Spending limits:** visitors share a daily budget (`DEMO_GLOBAL_*_PER_DAY`), each network address has its own (`DEMO_IP_*`, an office
+  usually counts as one address), and the monthly `QUOTA_GLOBAL_*` budgets still cap everything. Visitor use counts against those monthly budgets.
+* **End the demo:** set `PUBLIC_DEMO_MODE=false` and redeploy. Sign-in is required again immediately; nothing is deleted.
+
 ## 9. How jobs behave (cold starts, restarts, interruptions)
 
 * Generation jobs are rows in the database with a heartbeat **lease**. If the service restarts, no job is ever blindly re-run:
